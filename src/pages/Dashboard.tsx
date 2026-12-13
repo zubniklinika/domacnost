@@ -114,7 +114,7 @@ export default function Dashboard() {
         </div>
 
         <div>
-          <Section title="Hodnota podle místností" action={<button className="btn-plain h-7 text-[13px]" onClick={() => nav('/mistnosti')}>Místnosti</button>}>
+          <Section title="Hodnota podle místností" action={<button className="btn-plain h-7 text-[13px]" onClick={() => nav('/inventar?podle=rooms')}>Inventář</button>}>
             {roomValues.length === 0 ? <div className="card-pad text-[14px] text-ios-gray">Zatím žádné položky v místnostech.</div> : (
               <div className="card divide-ios overflow-hidden">
                 {roomValues.slice(0, 6).map(({ r, market, count }) => (

@@ -20,7 +20,7 @@ export default function Rooms() {
   const [view, setView] = useState<'list' | 'cards'>('list');
   const [reorder, setReorder] = useState(false);
 
-  if (!rooms || !items) return <Page><PageHeader title="Místnosti" /></Page>;
+  if (!rooms || !items) return <Page><PageHeader back="/inventar?podle=rooms" title="Místnosti" /></Page>;
   const stats = (r: Room) => {
     const ids = roomDescendants(r.id, rooms);
     return totals(items.filter((i) => i.roomId && ids.has(i.roomId)));
@@ -69,7 +69,7 @@ export default function Rooms() {
 
   return (
     <Page>
-      <PageHeader title="Místnosti" subtitle={`${rooms.length} místností a prostor`}
+      <PageHeader back="/inventar?podle=rooms" title="Místnosti" subtitle={`${rooms.length} místností a prostor`}
         actions={<>
           <button className={cx('btn-plain h-9 text-[14px]', reorder && 'bg-ios-blue/10')} onClick={() => setReorder(!reorder)}>{reorder ? 'Hotovo' : 'Pořadí'}</button>
           <button className="btn-primary hidden md:inline-flex" onClick={() => { setParentFor(null); setEdit(null); }}><Plus size={18} /> Místnost</button>

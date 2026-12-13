@@ -26,7 +26,7 @@ export function PageHeader({ title, subtitle, back, actions }: { title: ReactNod
       )}
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-[28px] md:text-[34px] font-bold tracking-tight leading-tight truncate">{title}</h1>
+          <h1 className="text-[28px] md:text-[34px] font-bold tracking-tight leading-tight break-words line-clamp-2">{title}</h1>
           {subtitle && <div className="text-ios-gray text-[15px] mt-0.5">{subtitle}</div>}
         </div>
         {actions && <div className="flex items-center gap-1 shrink-0 no-print">{actions}</div>}

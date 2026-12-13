@@ -15,7 +15,7 @@ import { checkIntegrity, getStorageInfo, repairIntegrity, requestPersistence, ty
 
 const TABLE_LABELS: Record<string, string> = {
   rooms: 'Místnosti', categories: 'Kategorie', items: 'Položky inventáře', valuations: 'Ocenění', tasks: 'Úkoly údržby',
-  taskLogs: 'Záznamy údržby', services: 'Servisní záznamy', contacts: 'Kontakty', documents: 'Dokumenty', files: 'Soubory', activity: 'Aktivity', settings: 'Nastavení',
+  taskLogs: 'Záznamy údržby', services: 'Servisní záznamy', contacts: 'Kontakty', documents: 'Dokumenty', files: 'Soubory', activity: 'Aktivity', settings: 'Nastavení', buyerLists: 'Soupisy pro kupce',
 };
 
 export default function Settings() {

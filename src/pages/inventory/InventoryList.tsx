@@ -1,8 +1,9 @@
-import { Boxes, CheckSquare, Filter, LayoutGrid, List as ListIcon, MoveRight, Plus, Tags, X } from 'lucide-react';
+import { Boxes, CheckSquare, DoorOpen, Filter, HandCoins, LayoutGrid, List as ListIcon, MoveRight, Plus, Tags, X } from 'lucide-react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Fab } from '../../components/Layout';
-import { Badge, Empty, Field, IconBadge, List, Page, PageHeader, SearchInput, Section, Segmented, Select, Sheet, useUI } from '../../components/ui';
+import { Badge, Empty, Field, IconBadge, List, MoneyInput, Page, PageHeader, SearchInput, Section, Segmented, Select, Sheet, TextArea, TextInput, useUI } from '../../components/ui';
 import { db } from '../../db/db';
 import type { Item } from '../../db/types';
 import { fmtMoney, nowIso, today } from '../../lib/format';
@@ -10,6 +11,7 @@ import { roomDescendants, roomPath, useCategories, useItems, useMap, useRooms } 
 import { filterItems, sortItems, totals, type SortKey } from '../../lib/inventory';
 import { CONDITION_LABELS } from '../../lib/labels';
 import { logActivity, moveItems } from '../../lib/repo';
+import { addToBuyerList, createBuyerList, resolveScope } from '../../lib/buyer';
 import { ItemCardTile, ItemRow } from './ItemCard';
 
 type Mode = 'all' | 'rooms' | 'categories';
@@ -49,6 +51,12 @@ export default function InventoryList() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<'room' | 'category' | null>(null);
   const [bulkTarget, setBulkTarget] = useState('');
+  const [selRooms, setSelRooms] = useState<Set<string>>(new Set());
+  const [selCats, setSelCats] = useState<Set<string>>(new Set());
+  const [buyerOpen, setBuyerOpen] = useState(false);
+  const [buyerTarget, setBuyerTarget] = useState('');
+  const [buyerForm, setBuyerForm] = useState<{ name: string; buyer: string; askingPrice: number | null; note: string }>({ name: 'Vybavení pro kupce', buyer: '', askingPrice: null, note: '' });
+  const buyerLists = useLiveQuery(() => db.buyerLists.filter((l) => !l.archived).toArray(), []);
 
   const setParam = (k: string, v: string | null) => {
     const p = new URLSearchParams(params);
@@ -84,13 +92,47 @@ export default function InventoryList() {
       });
   }, [filtered, mode, rooms, cats, roomMap, catMap]);
 
+  const scope = useMemo(() => ({ itemIds: [...selected], roomIds: [...selRooms], categoryIds: [...selCats] }), [selected, selRooms, selCats]);
+  const effective = useMemo(() => (items && rooms ? resolveScope(scope, items, rooms) : []), [scope, items, rooms]);
+  const effectiveIds = useMemo(() => new Set(effective.map((i) => i.id)), [effective]);
+  const selTotals = totals(effective);
+  const clearSelection = () => { setSelected(new Set()); setSelRooms(new Set()); setSelCats(new Set()); };
+
   const t = totals(filtered);
   const activeFilters = [roomFilter, catFilter, condFilter, warrantyFilter].filter(Boolean).length;
 
-  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggle = (id: string) => {
+    if (effectiveIds.has(id) && !selected.has(id)) {
+      // položka je vybraná přes celou místnost/kategorii → celek se rozloží na jednotlivé položky bez této
+      setSelRooms(new Set()); setSelCats(new Set());
+      setSelected(new Set([...effectiveIds].filter((x) => x !== id)));
+      return;
+    }
+    setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  };
+  const toggleGroup = (key: string) => {
+    const set = mode === 'rooms' ? selRooms : selCats;
+    const n = new Set(set);
+    if (n.has(key)) n.delete(key); else n.add(key);
+    (mode === 'rooms' ? setSelRooms : setSelCats)(n);
+  };
+
+  const saveBuyer = async () => {
+    if (!effective.length) return;
+    if (buyerTarget) {
+      const added = await addToBuyerList(buyerTarget, scope);
+      toast(`Přidáno ${added} položek do soupisu`);
+      nav(`/kupci/${buyerTarget}`);
+    } else {
+      const id = await createBuyerList({ ...buyerForm, scope });
+      toast('Soupis pro kupce uložen');
+      nav(`/kupci/${id}`);
+    }
+    setBuyerOpen(false); setSelecting(false); clearSelection();
+  };
 
   const applyBulk = async () => {
-    const ids = [...selected];
+    const ids = [...effectiveIds];
     if (bulk === 'room') await moveItems(ids, bulkTarget || null);
     if (bulk === 'category') {
       const c = catMap.get(bulkTarget);
@@ -100,15 +142,17 @@ export default function InventoryList() {
       await logActivity('item', `Změněna kategorie u ${ids.length} položek na „${c?.name ?? 'bez kategorie'}“`);
     }
     toast(`Upraveno ${ids.length} položek`);
-    setBulk(null); setSelecting(false); setSelected(new Set());
+    setBulk(null); setSelecting(false); clearSelection();
   };
 
   return (
     <Page>
       <PageHeader title="Inventář" subtitle={items ? `${t.count} položek · ${fmtMoney(t.market)} aktuální hodnota` : undefined}
         actions={<>
-          <button className="btn-icon" title="Vybrat více" onClick={() => { setSelecting(!selecting); setSelected(new Set()); }}><CheckSquare size={20} /></button>
-          <button className="btn-icon" title="Kategorie" onClick={() => nav('/kategorie')}><Tags size={20} /></button>
+          <button className={selecting ? 'btn-icon text-white bg-ios-blue' : 'btn-icon'} title="Vybrat položky, místnosti nebo kategorie" aria-label="Vybrat" onClick={() => { setSelecting(!selecting); clearSelection(); }}><CheckSquare size={20} /></button>
+          <button className="btn-icon" title="Soupisy pro kupce" aria-label="Soupisy pro kupce" onClick={() => nav('/kupci')}><HandCoins size={20} /></button>
+          <button className="btn-icon" title="Upravit místnosti" aria-label="Upravit místnosti" onClick={() => nav('/mistnosti')}><DoorOpen size={20} /></button>
+          <button className="btn-icon" title="Upravit kategorie" aria-label="Upravit kategorie" onClick={() => nav('/kategorie')}><Tags size={20} /></button>
           <button className="btn-primary hidden md:inline-flex" onClick={() => nav('/inventar/nova')}><Plus size={18} /> Nová položka</button>
         </>} />
 
@@ -136,13 +180,29 @@ export default function InventoryList() {
       </div>
 
       {selecting && (
-        <div className="sticky top-2 z-20 mt-3 card-pad flex flex-wrap items-center gap-2 border border-ios-blue/30">
-          <span className="text-[14px] font-medium">Vybráno: {selected.size}</span>
-          <button className="btn-plain h-8 text-[14px]" onClick={() => setSelected(new Set(filtered.map((i) => i.id)))}>Vybrat vše</button>
-          <div className="ml-auto flex gap-2">
-            <button className="btn-secondary h-8 text-[14px]" disabled={!selected.size} onClick={() => { setBulkTarget(''); setBulk('room'); }}><MoveRight size={15} /> Přesunout</button>
-            <button className="btn-secondary h-8 text-[14px]" disabled={!selected.size} onClick={() => { setBulkTarget(''); setBulk('category'); }}><Tags size={15} /> Kategorie</button>
-            <button className="btn-icon" onClick={() => setSelecting(false)}><X size={18} /></button>
+        <div className="sticky top-2 z-20 mt-3 card-pad space-y-2 border border-ios-blue/30">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="flex-1 min-w-0">
+              <div className="text-[14px] font-medium truncate">
+                Vybráno: {effective.length} {effective.length === 1 ? 'položka' : effective.length >= 2 && effective.length <= 4 ? 'položky' : 'položek'}
+                {selRooms.size > 0 && ` · ${selRooms.size} ${selRooms.size === 1 ? 'celá místnost' : 'celé místnosti'}`}
+                {selCats.size > 0 && ` · ${selCats.size} ${selCats.size === 1 ? 'celá kategorie' : 'celé kategorie'}`}
+              </div>
+              <div className="text-[12px] text-ios-gray truncate">
+                {effective.length ? `Aktuální hodnota ${fmtMoney(selTotals.market)} · pořizovací ${fmtMoney(selTotals.purchase)}`
+                  : mode === 'all' ? 'Klepněte na položky, nebo přepněte na „Podle místností / kategorií“ a vyberte celé skupiny.' : 'Vyberte celé skupiny zaškrtnutím u nadpisu, nebo jednotlivé položky.'}
+              </div>
+            </div>
+            <button className="btn-icon shrink-0" aria-label="Zrušit výběr" onClick={() => { setSelecting(false); clearSelection(); }}><X size={18} /></button>
+          </div>
+          <div className="flex items-center gap-1">
+            <button className="btn-plain h-8 text-[14px] px-2 whitespace-nowrap" onClick={() => setSelected(new Set([...selected, ...filtered.map((i) => i.id)]))}>Vše</button>
+            {(selected.size + selRooms.size + selCats.size) > 0 && <button className="btn-plain h-8 text-[14px] px-2 whitespace-nowrap" onClick={clearSelection}>Nic</button>}
+            <div className="ml-auto flex justify-end gap-1.5 shrink-0">
+              <button className="btn-secondary h-8 text-[14px]" disabled={!effective.length} aria-label="Přesunout do místnosti" onClick={() => { setBulkTarget(''); setBulk('room'); }}><MoveRight size={15} /><span className="hidden sm:inline">Přesunout</span></button>
+              <button className="btn-secondary h-8 text-[14px]" disabled={!effective.length} aria-label="Změnit kategorii" onClick={() => { setBulkTarget(''); setBulk('category'); }}><Tags size={15} /><span className="hidden sm:inline">Kategorie</span></button>
+              <button className="btn-primary h-8 text-[14px] whitespace-nowrap" disabled={!effective.length} onClick={() => { setBuyerTarget(''); setBuyerOpen(true); }}><HandCoins size={15} /> Pro kupce</button>
+            </div>
           </div>
         </div>
       )}
@@ -157,9 +217,14 @@ export default function InventoryList() {
       ) : (
         groups.map((g) => (
           <Section key={g.key} title={g.title ? (
-            <span className="inline-flex items-center gap-2 normal-case tracking-normal text-[14px] text-ios-label font-semibold">
-              {g.icon && <IconBadge icon={g.icon} color={g.color} size={22} />} {g.title}
-              <span className="text-ios-gray font-normal">· {g.items.length} · {fmtMoney(totals(g.items).market)}</span>
+            <span className="flex items-center gap-2 min-w-0 normal-case tracking-normal text-[14px] text-ios-label font-semibold">
+              {selecting && g.key !== '_none' && (
+                <input type="checkbox" className="w-5 h-5 shrink-0 accent-ios-blue" aria-label={`Vybrat celou ${mode === 'rooms' ? 'místnost' : 'kategorii'} ${g.title}`}
+                  checked={(mode === 'rooms' ? selRooms : selCats).has(g.key)} onChange={() => toggleGroup(g.key)} />
+              )}
+              {g.icon && <IconBadge icon={g.icon} color={g.color} size={22} />}
+              <span className="truncate min-w-0">{g.title}</span>
+              <span className="text-ios-gray font-normal shrink-0">· {g.items.length} · {fmtMoney(totals(g.items).market)}</span>
             </span>
           ) : undefined}>
             {viewState === 'cards' && !selecting ? (
@@ -167,7 +232,7 @@ export default function InventoryList() {
                 {g.items.map((i) => <ItemCardTile key={i.id} item={i} rooms={roomMap} cats={catMap} />)}
               </div>
             ) : (
-              <List>{g.items.map((i) => <ItemRow key={i.id} item={i} rooms={roomMap} cats={catMap} selectable={selecting} selected={selected.has(i.id)} onToggle={() => toggle(i.id)} />)}</List>
+              <List>{g.items.map((i) => <ItemRow key={i.id} item={i} rooms={roomMap} cats={catMap} selectable={selecting} selected={effectiveIds.has(i.id)} onToggle={() => toggle(i.id)} />)}</List>
             )}
           </Section>
         ))
@@ -247,6 +312,32 @@ export default function InventoryList() {
               ...(cats ?? []).filter((s) => s.parentId === c.id).map((s) => <option key={s.id} value={s.id}>   › {s.name}</option>),
             ])}
         </Select>
+      </Sheet>
+      <Sheet open={buyerOpen} onClose={() => setBuyerOpen(false)} title="Záznam pro budoucího kupce"
+        footer={<><button className="btn-secondary" onClick={() => setBuyerOpen(false)}>Zrušit</button><button className="btn-primary" onClick={saveBuyer}>{buyerTarget ? 'Přidat do soupisu' : 'Uložit soupis'}</button></>}>
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2 text-center">
+            <div className="card-pad py-2.5 min-w-0"><div className="text-[11px] text-ios-gray">Aktuální hodnota · {effective.length} pol.</div><div className="font-semibold text-[15px] truncate">{fmtMoney(selTotals.market)}</div></div>
+            <div className="card-pad py-2.5 min-w-0"><div className="text-[11px] text-ios-gray">Pořizovací cena</div><div className="font-semibold text-[15px] truncate">{fmtMoney(selTotals.purchase)}</div></div>
+          </div>
+          {(buyerLists?.length ?? 0) > 0 && (
+            <Field label="Uložit do">
+              <Select value={buyerTarget} onChange={setBuyerTarget}>
+                <option value="">Nový soupis</option>
+                {buyerLists!.map((l) => <option key={l.id} value={l.id}>Přidat do: {l.name}</option>)}
+              </Select>
+            </Field>
+          )}
+          {!buyerTarget && <>
+            <Field label="Název soupisu"><TextInput value={buyerForm.name} onChange={(e) => setBuyerForm({ ...buyerForm, name: e.target.value })} /></Field>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label="Kupující (nepovinné)" className="min-w-0"><TextInput value={buyerForm.buyer} onChange={(e) => setBuyerForm({ ...buyerForm, buyer: e.target.value })} /></Field>
+              <Field label="Cena pro kupce (nepovinné)" className="min-w-0" hint={`Aktuální hodnota je ${fmtMoney(selTotals.market)}`}><MoneyInput value={buyerForm.askingPrice} onChange={(v) => setBuyerForm({ ...buyerForm, askingPrice: v })} /></Field>
+            </div>
+            <Field label="Poznámka"><TextArea rows={2} value={buyerForm.note} onChange={(e) => setBuyerForm({ ...buyerForm, note: e.target.value })} placeholder="Např. vybavení zůstává v domě, předání při podpisu smlouvy" /></Field>
+          </>}
+          <p className="text-[12px] text-ios-gray">Soupis zachytí položky a jejich ceny k dnešnímu dni. Inventář se tím nijak nemění.{selRooms.size + selCats.size > 0 ? ' Celé místnosti a kategorie lze později aktualizovat – zahrnou i nově přidané věci.' : ''}</p>
+        </div>
       </Sheet>
     </Page>
   );

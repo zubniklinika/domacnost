@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type {
-  Activity, Category, Contact, DocumentRecord, Item, MaintenanceTask, Room,
+  Activity, BuyerList, Category, Contact, DocumentRecord, Item, MaintenanceTask, Room,
   ServiceRecord, Setting, StoredFile, TaskLog, Valuation,
 } from './types';
 
@@ -11,11 +11,11 @@ import type {
 export const DB_NAME = 'domacnost-db';
 
 /** Aktuální verze schématu – musí odpovídat poslední db.version() níže. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const TABLES = [
   'rooms', 'categories', 'items', 'valuations', 'tasks', 'taskLogs',
-  'services', 'contacts', 'documents', 'files', 'activity', 'settings',
+  'services', 'contacts', 'documents', 'files', 'activity', 'settings', 'buyerLists',
 ] as const;
 export type TableName = (typeof TABLES)[number];
 
@@ -32,6 +32,7 @@ export class DomacnostDB extends Dexie {
   files!: Table<StoredFile, string>;
   activity!: Table<Activity, string>;
   settings!: Table<Setting, string>;
+  buyerLists!: Table<BuyerList, string>;
 
   constructor(name = DB_NAME) {
     super(name);
@@ -52,6 +53,10 @@ export class DomacnostDB extends Dexie {
       activity: 'id, at, entity, entityId',
       settings: 'key',
     });
+
+    // ── Verze 2: soupisy vybavení pro kupce ─────────────────
+    // Jen přidává novou tabulku, stávající data se nemění.
+    this.version(2).stores({ buyerLists: 'id, archived, updatedAt' });
 
     // ── Budoucí migrace ─────────────────────────────────────
     // Nová verze se přidává VŽDY jako další volání this.version(n+1)

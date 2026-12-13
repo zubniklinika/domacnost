@@ -22,6 +22,8 @@ import SearchPage from './pages/Search';
 import QrLabels from './pages/QrLabels';
 import Settings from './pages/Settings';
 import ArchivePage from './pages/Archive';
+import BuyerLists from './pages/buyer/BuyerLists';
+import BuyerDetail from './pages/buyer/BuyerDetail';
 
 // HashRouter: funguje na GitHub Pages bez serverových přesměrování a offline.
 export default function App() {
@@ -55,6 +57,8 @@ export default function App() {
               <Route path="qr" element={<QrLabels />} />
               <Route path="nastaveni" element={<Settings />} />
               <Route path="archiv" element={<ArchivePage />} />
+              <Route path="kupci" element={<BuyerLists />} />
+              <Route path="kupci/:id" element={<BuyerDetail />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>

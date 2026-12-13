@@ -1,4 +1,4 @@
-import { BarChart3, Boxes, ClipboardList, DoorOpen, Ellipsis, FileText, House, Search, Settings, Wrench, Archive, Tags, Building2, QrCode } from 'lucide-react';
+import { BarChart3, Boxes, ClipboardList, Ellipsis, FileText, House, Search, Settings, Wrench, Archive, Tags, Building2, QrCode, HandCoins } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { cx, Sheet } from './ui';
@@ -7,7 +7,6 @@ import { SystemBanners } from './SystemBanners';
 export const NAV = [
   { to: '/', label: 'Přehled', icon: House, end: true },
   { to: '/inventar', label: 'Inventář', icon: Boxes },
-  { to: '/mistnosti', label: 'Místnosti', icon: DoorOpen },
   { to: '/udrzba', label: 'Údržba', icon: ClipboardList },
   { to: '/servis', label: 'Servis', icon: Wrench },
   { to: '/dokumenty', label: 'Dokumenty', icon: FileText },
@@ -15,6 +14,7 @@ export const NAV = [
 ];
 
 const SECONDARY = [
+  { to: '/kupci', label: 'Pro kupce', icon: HandCoins },
   { to: '/kategorie', label: 'Kategorie', icon: Tags },
   { to: '/servis/firmy', label: 'Servisní firmy', icon: Building2 },
   { to: '/qr', label: 'QR štítky', icon: QrCode },

@@ -183,7 +183,7 @@ export interface StoredFile {
   createdAt: string;
 }
 
-export type ActivityEntity = 'item' | 'room' | 'category' | 'task' | 'service' | 'document' | 'contact' | 'backup' | 'valuation';
+export type ActivityEntity = 'item' | 'room' | 'category' | 'task' | 'service' | 'document' | 'contact' | 'backup' | 'valuation' | 'buyer';
 
 export interface Activity {
   id: ID;
@@ -196,4 +196,34 @@ export interface Activity {
 export interface Setting {
   key: string;
   value: unknown;
+}
+
+/** Řádek soupisu pro kupce – údaje položky zachycené k datu soupisu. */
+export interface BuyerLine {
+  itemId: ID;
+  name: string;
+  brand?: string;
+  model?: string;
+  room?: string;
+  category?: string;
+  purchaseDate?: string;
+  purchasePrice?: number | null;
+  marketValue?: number | null;
+  replacementValue?: number | null;
+  condition?: ItemCondition;
+  warrantyTo?: string;
+}
+
+/**
+ * Soupis vybavení pro budoucího kupce (např. při prodeji domu).
+ * Rozsah = vybrané položky + celé místnosti + celé kategorie; řádky jsou snímek k datu snapshotAt.
+ */
+export interface BuyerList extends BaseRecord {
+  name: string;
+  buyer?: string;
+  askingPrice?: number | null;
+  note?: string;
+  scope: { itemIds: ID[]; roomIds: ID[]; categoryIds: ID[]; excludedIds?: ID[] };
+  lines: BuyerLine[];
+  snapshotAt: string;
 }
