@@ -1,0 +1,199 @@
+// Datový model aplikace DOMÁCNOST.
+// Všechny identifikátory jsou řetězce (UUID), datumy ve formátu ISO "YYYY-MM-DD",
+// časová razítka ISO 8601. Peněžní částky v Kč (number).
+
+export type ID = string;
+
+export interface BaseRecord {
+  id: ID;
+  createdAt: string;
+  updatedAt: string;
+  /** Archivované záznamy se nezobrazují v běžných přehledech, ale zachovávají historii. */
+  archived?: 0 | 1;
+}
+
+export interface Room extends BaseRecord {
+  name: string;
+  parentId?: ID | null;
+  icon?: string;
+  color?: string;
+  photoId?: ID | null; // odkaz do tabulky files
+  note?: string;
+  order: number;
+}
+
+export interface Category extends BaseRecord {
+  name: string;
+  parentId?: ID | null; // podkategorie
+  color: string;
+  icon: string;
+  order: number;
+}
+
+export interface CustomField {
+  key: string;
+  value: string;
+}
+
+export type ItemCondition = 'new' | 'excellent' | 'good' | 'fair' | 'poor' | 'broken' | 'disposed';
+
+export interface Item extends BaseRecord {
+  name: string;
+  brand?: string;
+  model?: string;
+  manufacturerNumber?: string; // výrobní číslo
+  serialNumber?: string;
+  categoryId?: ID | null;
+  subcategoryId?: ID | null;
+  roomId?: ID | null;
+  location?: string; // přesné umístění
+  purchaseDate?: string;
+  supplier?: string;
+  purchasePrice?: number | null;
+  marketValue?: number | null;
+  replacementValue?: number | null;
+  lastValuationDate?: string;
+  warrantyFrom?: string;
+  warrantyTo?: string;
+  condition?: ItemCondition;
+  note?: string;
+  coverPhotoId?: ID | null; // dokument (fotografie) použitý jako titulní
+  customFields?: CustomField[];
+}
+
+export type ValuationType = 'purchase' | 'market' | 'replacement';
+
+export interface Valuation {
+  id: ID;
+  itemId: ID;
+  date: string;
+  type: ValuationType;
+  value: number;
+  note?: string;
+  createdAt: string;
+}
+
+export type Frequency =
+  | 'once'
+  | 'daily'
+  | 'weekly'
+  | 'monthly'
+  | 'quarterly'
+  | 'halfyearly'
+  | 'yearly'
+  | 'custom';
+
+export type IntervalUnit = 'days' | 'weeks' | 'months' | 'years';
+
+export type TaskStatus = 'active' | 'paused' | 'done';
+
+export interface MaintenanceTask extends BaseRecord {
+  title: string;
+  description?: string;
+  itemId?: ID | null; // zařízení
+  area?: string; // oblast domu (pokud není vázáno na zařízení)
+  roomId?: ID | null;
+  categoryId?: ID | null;
+  frequency: Frequency;
+  customInterval?: number;
+  customUnit?: IntervalUnit;
+  lastDone?: string;
+  nextDue?: string;
+  assignee?: string;
+  estimatedCost?: number | null;
+  actualCost?: number | null; // součet nákladů z historie se počítá zvlášť; toto je poslední skutečný náklad
+  status: TaskStatus;
+  notes?: string;
+}
+
+export interface TaskLog {
+  id: ID;
+  taskId: ID;
+  date: string;
+  activity: string;
+  cost?: number | null;
+  note?: string;
+  person?: string;
+  createdAt: string;
+}
+
+export type ServiceType = 'maintenance' | 'revision' | 'inspection' | 'repair';
+
+export interface ServiceRecord extends BaseRecord {
+  date: string;
+  itemId?: ID | null;
+  type: ServiceType;
+  contactId?: ID | null; // servisní firma
+  technician?: string;
+  fault?: string;
+  repair?: string;
+  cost?: number | null;
+  repairWarrantyTo?: string;
+  nextServiceDate?: string;
+  note?: string;
+}
+
+export interface Contact extends BaseRecord {
+  name: string;
+  specialization?: string;
+  person?: string;
+  phone?: string;
+  email?: string;
+  web?: string;
+  address?: string;
+  note?: string;
+}
+
+export type DocCategory =
+  | 'invoice'
+  | 'receipt'
+  | 'manual'
+  | 'datasheet'
+  | 'warranty'
+  | 'revision'
+  | 'project'
+  | 'house'
+  | 'service'
+  | 'photo'
+  | 'other';
+
+export interface DocumentRecord extends BaseRecord {
+  name: string;
+  category: DocCategory;
+  fileId: ID;
+  mime: string;
+  size: number;
+  date?: string;
+  note?: string;
+  itemId?: ID | null;
+  taskId?: ID | null;
+  taskLogId?: ID | null;
+  serviceId?: ID | null;
+  roomId?: ID | null;
+}
+
+/** Binární obsah souboru (fotografie / dokument). */
+export interface StoredFile {
+  id: ID;
+  blob: Blob;
+  name: string;
+  mime: string;
+  size: number;
+  sha256?: string;
+  createdAt: string;
+}
+
+export type ActivityEntity = 'item' | 'room' | 'category' | 'task' | 'service' | 'document' | 'contact' | 'backup' | 'valuation';
+
+export interface Activity {
+  id: ID;
+  at: string;
+  entity: ActivityEntity;
+  entityId?: ID;
+  text: string;
+}
+
+export interface Setting {
+  key: string;
+  value: unknown;
+}
