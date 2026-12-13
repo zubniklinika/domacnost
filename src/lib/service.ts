@@ -2,6 +2,7 @@
 import { db } from '../db/db';
 import type { Contact, DocumentRecord, Item, MaintenanceArea, MaintenanceTask, ServiceType } from '../db/types';
 import { norm, nowIso } from './format';
+import { suggestAreaPath } from './areas';
 
 /** Úkoly, které obvykle provádí odborná firma (servis, revize, kominík…). Výměnu filtrů apod. dělá domácnost sama. */
 const FIRM_RE = /servis|reviz|kominik|spalin|\bstk\b|odborn|kalibrac|tlakov\w* zkous|cisteni komin|udrzba kotle/;
@@ -86,4 +87,29 @@ export async function contactForTask(task: MaintenanceTask): Promise<string | nu
     task.itemId ? db.items.get(task.itemId) : undefined, db.areas.toArray(), db.contacts.toArray(),
   ]);
   return effectiveContact(task, item, new Map(areas.map((a) => [a.id, a])), new Map(contacts.map((c) => [c.id, c])))?.contact.id ?? null;
+}
+
+/**
+ * Oblast servisního zásahu (pro rozdělení v Servisu): z úkolu, ze kterého vznikl → z úkolů téhož zařízení
+ * (přednostně servisních) → návrh podle zařízení a popisu. Nic se neukládá.
+ */
+export function serviceAreaId(
+  s: Pick<import('../db/types').ServiceRecord, 'taskId' | 'itemId' | 'repair' | 'fault'>,
+  tasks: MaintenanceTask[], items: Map<string, Item>, areas: MaintenanceArea[],
+): string | null {
+  const live = new Set(areas.filter((a) => !a.archived).map((a) => a.id));
+  const ok = (id?: string | null) => (id && live.has(id) ? id : null);
+  const byTask = s.taskId ? ok(tasks.find((t) => t.id === s.taskId)?.areaId) : null;
+  if (byTask) return byTask;
+  if (s.itemId) {
+    const own = tasks.filter((t) => t.itemId === s.itemId && ok(t.areaId));
+    const t = own.find((x) => x.performer === 'firm') ?? own[0];
+    if (t) return t.areaId!;
+  }
+  const item = s.itemId ? items.get(s.itemId) : undefined;
+  if (!item && !s.repair && !s.fault) return null;
+  const path = suggestAreaPath({ title: [s.repair, s.fault].filter(Boolean).join(' ') }, item);
+  const top = areas.find((a) => !a.archived && !a.parentId && a.name === path[0]);
+  const sub = top && path[1] ? areas.find((a) => !a.archived && a.parentId === top.id && a.name === path[1]) : undefined;
+  return sub?.id ?? top?.id ?? null;
 }

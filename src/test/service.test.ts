@@ -97,3 +97,17 @@ describe('údržba × servis × kontakty', () => {
     expect((await db.tasks.get('y'))?.performerAuto).toBe(true);
   });
 });
+
+describe('rozdělení servisu do oblastí', () => {
+  it('oblast zásahu z úkolu, ze zařízení nebo podle názvu', async () => {
+    const { serviceAreaId } = await import('../lib/service');
+    const areas = [area('dum', { name: 'Dům' }), area('tc', { name: 'Tepelné čerpadlo', parentId: 'dum' }), area('rek', { name: 'Rekuperace', parentId: 'dum' }), area('wel', { name: 'Wellness' }), area('saun', { name: 'Sauna', parentId: 'wel' })];
+    const tasks = [task('t1', { areaId: 'tc', itemId: 'i1', performer: 'firm' }), task('t2', { areaId: 'rek', itemId: 'i2' })];
+    const items = new Map([['i3', { id: 'i3', name: 'Sauna Harvia' } as never]]);
+    expect(serviceAreaId({ taskId: 't2' }, tasks, items, areas)).toBe('rek');
+    expect(serviceAreaId({ itemId: 'i1' }, tasks, items, areas)).toBe('tc');
+    expect(serviceAreaId({ itemId: 'i3' }, tasks, items, areas)).toBe('saun');
+    expect(serviceAreaId({ repair: 'Výměna ventilátoru rekuperace' }, tasks, items, areas)).toBe('rek');
+    expect(serviceAreaId({}, tasks, items, areas)).toBeNull();
+  });
+});
