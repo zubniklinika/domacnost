@@ -16,7 +16,7 @@ export const NAV = [
 const SECONDARY = [
   { to: '/kupci', label: 'Pro kupce', icon: HandCoins },
   { to: '/kategorie', label: 'Kategorie', icon: Tags },
-  { to: '/servis/firmy', label: 'Servisní firmy', icon: Building2 },
+  { to: '/servis/firmy', label: 'Kontakty', icon: Building2 },
   { to: '/qr', label: 'QR štítky', icon: QrCode },
   { to: '/archiv', label: 'Archiv', icon: Archive },
   { to: '/nastaveni', label: 'Nastavení a zálohy', icon: Settings },

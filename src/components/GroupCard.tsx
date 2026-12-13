@@ -3,10 +3,11 @@ import type { ReactNode } from 'react';
 import { IconBadge, cx } from './ui';
 
 /** Rozbalovací skupina (místnost / kategorie): souhrn v záhlaví, položky po rozbalení. */
-export function GroupCard({ title, icon, color, count, unit, value, sub, open, onToggle, check, children }: {
+export function GroupCard({ title, icon, color, count, unit, value, sub, open, onToggle, check, aside, children }: {
   title: string; unit?: [string, string, string]; icon?: string; color?: string; count: number; value: ReactNode; sub?: ReactNode;
   open: boolean; onToggle: () => void;
   check?: { checked: boolean; onChange: () => void; label: string };
+  aside?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -24,6 +25,7 @@ export function GroupCard({ title, icon, color, count, unit, value, sub, open, o
           <span className="text-[15px] font-medium shrink-0">{value}</span>
           <ChevronRight size={18} className={cx('text-ios-gray3 shrink-0 transition-transform', open && 'rotate-90')} />
         </button>
+        {aside}
       </div>
       {open && <div className="border-t border-ios-sep divide-ios">{children}</div>}
     </div>

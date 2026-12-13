@@ -11,7 +11,7 @@ import type {
 export const DB_NAME = 'domacnost-db';
 
 /** Aktuální verze schématu – musí odpovídat poslední db.version() níže. */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const TABLES = [
   'rooms', 'categories', 'items', 'valuations', 'tasks', 'taskLogs',
@@ -64,6 +64,14 @@ export class DomacnostDB extends Dexie {
     this.version(3).stores({
       areas: 'id, parentId, archived, order',
       tasks: 'id, itemId, roomId, categoryId, areaId, nextDue, status, archived, assignee',
+    });
+
+    // ── Verze 4: kontakty a dokumenty u oblastí, firma u úkolů a zařízení ──
+    // Jen nové indexy; data se doplňují až po spuštění a pouze do prázdných polí.
+    this.version(4).stores({
+      tasks: 'id, itemId, roomId, categoryId, areaId, contactId, nextDue, status, archived, assignee',
+      documents: 'id, category, fileId, itemId, taskId, taskLogId, serviceId, roomId, areaId, archived, date',
+      areas: 'id, parentId, contactId, archived, order',
     });
 
     // ── Budoucí migrace ─────────────────────────────────────

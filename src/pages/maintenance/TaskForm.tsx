@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Field, MoneyInput, Page, PageHeader, Section, Select, TextArea, TextInput, useUI } from '../../components/ui';
+import { ContactSelect } from '../../components/ContactCard';
+import { Field, MoneyInput, Page, PageHeader, Section, Segmented, Select, TextArea, TextInput, useUI } from '../../components/ui';
 import { db } from '../../db/db';
 import type { Frequency, IntervalUnit, MaintenanceTask, TaskStatus } from '../../db/types';
 import { fmtDate } from '../../lib/format';
@@ -10,6 +11,7 @@ import { FREQUENCY_LABELS, TASK_STATUS_LABELS, UNIT_LABELS } from '../../lib/lab
 import { saveTask } from '../../lib/repo';
 import { areaTree, ensureAreaPath, suggestAreaPath } from '../../lib/areas';
 import { computeNextDue } from '../../lib/schedule';
+import { suggestPerformer } from '../../lib/service';
 
 type Form = Omit<MaintenanceTask, 'id' | 'createdAt' | 'updatedAt'>;
 
@@ -33,7 +35,7 @@ export default function TaskForm() {
   const roomMap = useMap(rooms);
   const areas = useLiveQuery(() => db.areas.toArray()) ?? [];
   const people = useLiveQuery(async () => [...new Set([...(await db.tasks.toArray()).map((t) => t.assignee), ...(await db.taskLogs.toArray()).map((l) => l.person)].filter(Boolean) as string[])]) ?? [];
-  const [f, setF] = useState<Form>({ title: '', frequency: 'yearly', status: 'active', customUnit: 'months', itemId: params.get('polozka') });
+  const [f, setF] = useState<Form>({ frequency: 'yearly', status: 'active', customUnit: 'months', itemId: params.get('polozka'), title: params.get('nazev') ?? '', contactId: params.get('firma') || undefined, nextDue: params.get('termin') || undefined, areaId: params.get('oblast') || undefined });
   const [loaded, setLoaded] = useState(!id);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -61,6 +63,14 @@ export default function TaskForm() {
     if (aid && aid !== f.areaId) setF((p) => ({ ...p, areaId: aid }));
   }, [f.itemId, f.title, items, areas, id, areaTouched]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Kdo úkol provádí: navrhuj podle názvu, dokud to uživatel nezmění.
+  const [perfTouched, setPerfTouched] = useState(false);
+  useEffect(() => {
+    if (perfTouched || (id && f.performer && !f.performerAuto)) return;
+    const p = suggestPerformer(f);
+    if (p !== f.performer) setF((x) => ({ ...x, performer: p }));
+  }, [f.title, f.contactId, perfTouched, id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
   const suggested = f.lastDone ? computeNextDue(f.lastDone, f.frequency, f.customInterval, f.customUnit) : undefined;
 
@@ -69,7 +79,7 @@ export default function TaskForm() {
     setErrors(e);
     if (Object.keys(e).length) return toast('Zkontrolujte formulář', 'error');
     const areaId = f.areaId === undefined ? await ensureAreaPath(['Dům']) : f.areaId;
-    const nid = await saveTask({ ...f, id, title: f.title.trim(), areaId, areaAuto: false });
+    const nid = await saveTask({ ...f, id, title: f.title.trim(), areaId, areaAuto: false, performer: f.performer ?? suggestPerformer(f), performerAuto: false });
     toast('Uloženo');
     nav(`/udrzba/${nid}`, { replace: true });
   };
@@ -115,6 +125,17 @@ export default function TaskForm() {
               {cats.filter((c) => !c.parentId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </Select>
           </Field>
+        </div>
+      </Section>
+      <Section title="Kdo provádí">
+        <div className="card-pad space-y-3">
+          <Segmented value={f.performer ?? 'self'} onChange={(v) => { setPerfTouched(true); set('performer', v); }}
+            options={[{ value: 'self', label: 'Sami (domácnost)' }, { value: 'firm', label: 'Servisní firma' }]} />
+          {f.performer === 'firm' && (
+            <Field label="Servisní firma" hint="Když ji nevyberete, použije se firma zařízení nebo oblasti. Úkol se zobrazí i v Servisu.">
+              <ContactSelect value={f.contactId} onChange={(v) => set('contactId', v)} empty="— podle zařízení / oblasti —" />
+            </Field>
+          )}
         </div>
       </Section>
       <Section title="Plán">

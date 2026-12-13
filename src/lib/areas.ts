@@ -118,6 +118,8 @@ export async function autoAssignAreas(): Promise<number> {
 export async function initAreas(): Promise<void> {
   await ensureDefaultAreas();
   await autoAssignAreas();
+  const { initServiceLinks } = await import('./service');
+  await initServiceLinks();
 }
 
 /** „Wellness › Vířivka“ */
@@ -143,7 +145,7 @@ export async function saveArea(a: Partial<MaintenanceArea> & { name: string }): 
   const ts = nowIso();
   if (a.id) { await db.areas.update(a.id, { ...a, updatedAt: ts }); return a.id; }
   const id = uid();
-  await db.areas.add({ id, name: a.name, parentId: a.parentId ?? null, color: a.color ?? '#8e8e93', icon: a.icon ?? 'wrench', order: a.order ?? (await db.areas.count()), createdAt: ts, updatedAt: ts, archived: 0 });
+  await db.areas.add({ id, name: a.name, parentId: a.parentId ?? null, color: a.color ?? '#8e8e93', icon: a.icon ?? 'wrench', order: a.order ?? (await db.areas.count()), contactId: a.contactId ?? null, createdAt: ts, updatedAt: ts, archived: 0 });
   return id;
 }
 

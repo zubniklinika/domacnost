@@ -30,7 +30,7 @@ export default function ServiceForm() {
   const items = useItems() ?? [];
   const contacts = useLiveQuery(() => db.contacts.filter((c) => !c.archived).sortBy('name')) ?? [];
   const technicians = useLiveQuery(async () => [...new Set((await db.services.toArray()).map((s) => s.technician).filter(Boolean) as string[])]) ?? [];
-  const [f, setF] = useState<Form>({ date: today(), type: (params.get('typ') as ServiceType) || 'repair', itemId: params.get('polozka') });
+  const [f, setF] = useState<Form>({ date: today(), type: (params.get('typ') as ServiceType) || 'repair', itemId: params.get('polozka'), contactId: params.get('firma') || undefined, taskId: params.get('ukol') || undefined });
   const [loaded, setLoaded] = useState(!id);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [newContact, setNewContact] = useState('');

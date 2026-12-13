@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react';
+import { Building2, Check } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { Item, MaintenanceArea, MaintenanceTask, Room } from '../../db/types';
 import { areaPath } from '../../lib/areas';
@@ -21,7 +21,7 @@ export function TaskRow({ task, items, rooms, areas, hideArea, onComplete }: { t
         </button>
       ) : <span className="w-2.5 h-2.5 rounded-full shrink-0 mx-2" style={{ background: BUCKET_COLORS[b] }} />}
       <div className="flex-1 min-w-0">
-        <div className="text-[15px] truncate">{task.title}</div>
+        <div className="text-[15px] truncate">{task.performer === 'firm' && <Building2 size={13} className="inline -mt-0.5 mr-1 text-ios-indigo" aria-label="Servisní firma" />}{task.title}</div>
         <div className="text-[12px] text-ios-gray truncate">
           {[hideArea ? item?.name : item?.name ?? ((areas && areaPath(task.areaId, areas)) || task.area), roomPath(task.roomId, rooms), FREQUENCY_LABELS[task.frequency], task.assignee].filter(Boolean).join(' · ')}
         </div>

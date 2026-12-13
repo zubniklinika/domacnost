@@ -53,7 +53,7 @@ describe('oblasti údržby', () => {
     old.version(2).stores({ tasks: 'id, itemId, roomId, categoryId, nextDue, status, archived, assignee', buyerLists: 'id, archived, updatedAt' });
     await old.open(); await old.table('tasks').add(task('x', { title: 'Stará údržba' })); old.close();
     const neu = new DomacnostDB(name); await neu.open();
-    expect(neu.verno).toBe(3);
+    expect(neu.verno).toBeGreaterThanOrEqual(3);
     expect((await neu.tasks.get('x'))?.title).toBe('Stará údržba');
     expect(await neu.areas.count()).toBe(0);
     neu.close();

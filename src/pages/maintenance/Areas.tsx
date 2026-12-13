@@ -1,6 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
+import { Attachments } from '../../components/Attachments';
+import { ContactSelect } from '../../components/ContactCard';
+import { useMap } from '../../lib/hooks';
 import { ColorPicker, Field, IconBadge, IconPicker, Page, PageHeader, Select, Sheet, TextInput, useUI } from '../../components/ui';
 import { db } from '../../db/db';
 import type { MaintenanceArea } from '../../db/types';
@@ -19,6 +22,7 @@ export default function Areas() {
     return m;
   }) ?? new Map<string, number>();
   const tree = areaTree(areas);
+  const contacts = useMap(useLiveQuery(() => db.contacts.toArray()));
   const { confirm, toast } = useUI();
   const [edit, setEdit] = useState<Edit | null>(null);
 
@@ -39,7 +43,10 @@ export default function Areas() {
   const row = (a: MaintenanceArea, sub: boolean) => (
     <button key={a.id} className={`row-link w-full text-left ${sub ? 'pl-12' : ''}`} onClick={() => setEdit({ ...a })}>
       <IconBadge icon={a.icon} color={a.color} size={sub ? 26 : 32} />
-      <span className={`flex-1 min-w-0 truncate ${sub ? 'text-[15px]' : 'text-[16px] font-semibold'}`}>{a.name}</span>
+      <span className="flex-1 min-w-0">
+        <span className={`block truncate ${sub ? 'text-[15px]' : 'text-[16px] font-semibold'}`}>{a.name}</span>
+        {a.contactId && contacts.get(a.contactId) && <span className="block text-[12px] text-ios-gray truncate">{contacts.get(a.contactId)!.name}</span>}
+      </span>
       <span className="text-[13px] text-ios-gray shrink-0">{ukoly(counts.get(a.id) ?? 0)}</span>
     </button>
   );
@@ -74,7 +81,13 @@ export default function Areas() {
               </Select>
             </Field>
             <Field label="Barva"><ColorPicker value={edit.color} onChange={(color) => setEdit({ ...edit, color })} /></Field>
+            <Field label="Servisní firma" hint="Použije se u servisních úkolů v této oblasti, pokud nemají vlastní firmu">
+              <ContactSelect value={edit.contactId} onChange={(v) => setEdit({ ...edit, contactId: v })} />
+            </Field>
             <Field label="Ikona"><IconPicker value={edit.icon} color={edit.color} onChange={(icon) => setEdit({ ...edit, icon })} /></Field>
+            {edit.id
+              ? <Attachments links={{ areaId: edit.id }} title="Návody a dokumenty oblasti" categories={['manual', 'datasheet', 'project', 'revision', 'service', 'warranty', 'photo', 'other']} defaultCategory="manual" />
+              : <div className="text-[13px] text-ios-gray">Návody a dokumenty přidáte po uložení oblasti.</div>}
           </div>
         )}
       </Sheet>

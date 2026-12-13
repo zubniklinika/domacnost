@@ -17,6 +17,7 @@ import Services from './pages/service/Services';
 import ServiceDetail from './pages/service/ServiceDetail';
 import ServiceForm from './pages/service/ServiceForm';
 import Contacts from './pages/service/Contacts';
+import ContactDetail from './pages/service/ContactDetail';
 import Documents from './pages/Documents';
 import Stats from './pages/Stats';
 import SearchPage from './pages/Search';
@@ -51,6 +52,7 @@ export default function App() {
               <Route path="servis" element={<Services />} />
               <Route path="servis/novy" element={<ServiceForm />} />
               <Route path="servis/firmy" element={<Contacts />} />
+              <Route path="servis/firmy/:id" element={<ContactDetail />} />
               <Route path="servis/:id" element={<ServiceDetail />} />
               <Route path="servis/:id/upravit" element={<ServiceForm />} />
               <Route path="dokumenty" element={<Documents />} />

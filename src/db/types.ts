@@ -20,6 +20,8 @@ export interface Room extends BaseRecord {
   photoId?: ID | null; // odkaz do tabulky files
   note?: string;
   order: number;
+  /** Servisní firma pro celou oblast (např. Wellness › Vířivka → bazénová firma). */
+  contactId?: ID | null;
 }
 
 export interface Category extends BaseRecord {
@@ -58,6 +60,8 @@ export interface Item extends BaseRecord {
   condition?: ItemCondition;
   note?: string;
   coverPhotoId?: ID | null; // dokument (fotografie) použitý jako titulní
+  /** Servisní firma, která se o zařízení stará. */
+  contactId?: ID | null;
   customFields?: CustomField[];
 }
 
@@ -96,6 +100,12 @@ export interface MaintenanceTask extends BaseRecord {
   areaId?: ID | null;
   /** Oblast přiřazena automaticky (lze přepsat importem z RODINY nebo ručně). */
   areaAuto?: boolean;
+  /** Kdo úkol provádí: sám (domácnost) / servisní firma. Úkoly firmy se zobrazují i v Servisu. */
+  performer?: 'self' | 'firm';
+  /** Konkrétní firma; když chybí, převezme se ze zařízení nebo oblasti. */
+  contactId?: ID | null;
+  /** Úkol provádějící firma byl určen automaticky (podle názvu). */
+  performerAuto?: boolean;
   roomId?: ID | null;
   categoryId?: ID | null;
   frequency: Frequency;
@@ -128,6 +138,7 @@ export interface ServiceRecord extends BaseRecord {
   itemId?: ID | null;
   type: ServiceType;
   contactId?: ID | null; // servisní firma
+  taskId?: ID | null; // úkol údržby, ze kterého zásah vznikl
   technician?: string;
   fault?: string;
   repair?: string;
@@ -137,8 +148,11 @@ export interface ServiceRecord extends BaseRecord {
   note?: string;
 }
 
+export type ContactType = 'service' | 'craftsman' | 'revision' | 'supplier' | 'other';
+
 export interface Contact extends BaseRecord {
   name: string;
+  type?: ContactType;
   specialization?: string;
   person?: string;
   phone?: string;
@@ -174,6 +188,7 @@ export interface DocumentRecord extends BaseRecord {
   taskLogId?: ID | null;
   serviceId?: ID | null;
   roomId?: ID | null;
+  areaId?: ID | null;
 }
 
 /** Binární obsah souboru (fotografie / dokument). */
@@ -239,4 +254,5 @@ export interface MaintenanceArea extends BaseRecord {
   color: string;
   icon: string;
   order: number;
+  contactId?: ID | null; // servisní firma pro celou oblast
 }

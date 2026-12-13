@@ -35,6 +35,7 @@ export default function Maintenance() {
   const cats = useCategories() ?? [];
   const areas = useLiveQuery(() => db.areas.toArray()) ?? [];
   const areaMap = useMap(areas);
+  const contactMap = useMap(useLiveQuery(() => db.contacts.toArray()));
   const [view, setView] = useState<'areas' | 'due'>(() => (localStorage.getItem('udrzba.view') as 'areas' | 'due') || 'areas');
   const [fArea, setFArea] = useState('');
   const [tab, setTab] = useState<'plan' | 'done'>('plan');
@@ -82,7 +83,7 @@ export default function Maintenance() {
         tasks && tasks.length === 0 ? (
           <div className="mt-6"><Empty icon={<ClipboardList size={24} />} title="Žádné úkoly údržby" text="Vytvořte plán údržby pro zařízení a oblasti domu." action={<button className="btn-primary" onClick={() => nav('/udrzba/novy')}>Nový úkol</button>} /></div>
         ) : view === 'areas' ? (
-          <AreaGroups tasks={filtered} areas={areas} items={itemMap} rooms={roomMap} onComplete={setCompleting} expandAll={!!q || nActive > 0} />
+          <AreaGroups tasks={filtered} areas={areas} items={itemMap} rooms={roomMap} contacts={contactMap} onComplete={setCompleting} expandAll={!!q || nActive > 0} />
         ) : (
           GROUPS.filter((g) => grouped.get(g.key)?.length).map((g) => (
             <Section key={g.key} title={<span style={{ color: g.key === 'overdue' ? '#ff3b30' : undefined }}>{g.label} ({grouped.get(g.key)!.length})</span>}>

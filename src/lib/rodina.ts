@@ -1,6 +1,7 @@
 // Import dat z aplikace RODINA (export „rodina-domacnost-export“ ze stránky Inventář → Export pro DOMÁCNOST).
 // Import je doplňující: nic nemaže ani nepřepisuje. Již importované záznamy se podle mapy
 // identifikátorů (settings „rodinaImportMap“) při opakovaném importu přeskočí.
+import { initServiceLinks } from './service';
 import JSZip from 'jszip';
 import { db } from '../db/db';
 import type {
@@ -341,7 +342,7 @@ export async function importRodina(p: ParsedRodina, opt: ImportOptions): Promise
       const contractLines = d.contracts.filter((c) => c.supplierId === sid).map((c) =>
         `Smlouva: ${c.name}${c.startDate ? `, od ${c.startDate}` : ''}${c.endDate ? ` do ${c.endDate}` : ''}${c.price != null ? `, ${c.price} Kč` : ''}${c.note ? ` – ${c.note}` : ''}`);
       const c: Contact = {
-        id: uid(), name: s.name, specialization: s.trade ?? undefined, person: s.contactPerson ?? undefined, phone: s.phone ?? undefined,
+        id: uid(), name: s.name, type: 'service', specialization: s.trade ?? undefined, person: s.contactPerson ?? undefined, phone: s.phone ?? undefined,
         email: s.email ?? undefined, web: s.web ?? undefined,
         note: [s.note, s.ico ? `IČO: ${s.ico}` : null, s.rating ? `Hodnocení: ${'★'.repeat(s.rating)}` : null, ...contractLines].filter(Boolean).join('\n') || undefined,
         createdAt: ts, updatedAt: ts, archived: 0,
@@ -376,6 +377,8 @@ export async function importRodina(p: ParsedRodina, opt: ImportOptions): Promise
           const ex = await db.tasks.get(map[t.id]);
           const aid = await rodinaArea(t.areaId);
           if (ex && aid && (ex.areaId === undefined || ex.areaAuto) && ex.areaId !== aid) await db.tasks.update(ex.id, { areaId: aid, areaAuto: false });
+          const cid = await contactFor(t.supplierId);
+          if (ex && cid && !ex.contactId) await db.tasks.update(ex.id, { contactId: cid, ...(ex.performer === undefined || ex.performerAuto ? { performer: 'firm' as const, performerAuto: false } : {}) });
           res.skipped++; continue;
         }
         const itemId = mapped(t.assetId) ?? (await areaItem(t.areaId)) ?? null;
@@ -400,6 +403,7 @@ export async function importRodina(p: ParsedRodina, opt: ImportOptions): Promise
           id: uid(), title: t.title, description: t.description ?? undefined, itemId,
           area: itemId ? undefined : (areaPath(t.areaId) || unmappedAsset || undefined),
           areaId: (await rodinaArea(t.areaId)) ?? undefined, areaAuto: false,
+          ...(t.supplierId ? { contactId: await contactFor(t.supplierId), performer: 'firm' as const, performerAuto: false } : {}),
           roomId: item?.roomId ?? null, categoryId: catName ? await getCategory(catName) : item?.categoryId ?? null,
           frequency, customInterval: rec.customInterval, customUnit: rec.customUnit,
           lastDone: t.lastDone ?? undefined, nextDue: t.status === 'DONE' && frequency === 'once' ? undefined : t.dueDate ?? undefined,
@@ -463,5 +467,6 @@ export async function importRodina(p: ParsedRodina, opt: ImportOptions): Promise
     await db.activity.add({ id: uid(), at: ts, entity: 'item', text: `Import z RODINY: ${res.items} nových a ${res.merged} sloučených položek, ${res.tasks} úkolů, ${res.services} servisních záznamů, ${res.files} souborů` });
   });
   await autoAssignAreas();
+  await initServiceLinks();
   return res;
 }

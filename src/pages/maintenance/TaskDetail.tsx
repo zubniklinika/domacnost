@@ -1,9 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Archive, ArchiveRestore, CheckCircle2, Pause, Pencil, Play, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, BookOpen, CheckCircle2, Pause, Pencil, Play, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Attachments, Thumb } from '../../components/Attachments';
-import { Badge, KeyVal, List, Page, PageHeader, Section, useUI } from '../../components/ui';
+import { ContactCard } from '../../components/ContactCard';
+import { Badge, KeyVal, List, Page, PageHeader, Row, Section, useUI } from '../../components/ui';
 import { db } from '../../db/db';
 import { fmtDate, fmtMoney, fmtRelative, sum } from '../../lib/format';
 import { roomPath, useMap, useRooms, useCategories } from '../../lib/hooks';
@@ -11,6 +12,9 @@ import { FREQUENCY_LABELS, TASK_STATUS_LABELS, UNIT_LABELS } from '../../lib/lab
 import { deleteTaskLog, hardDeleteTask, saveTask, setArchived } from '../../lib/repo';
 import { dueBucket } from '../../lib/schedule';
 import { areaPath } from '../../lib/areas';
+import { openStoredFile } from '../../lib/files';
+import { DOC_CATEGORY_LABELS } from '../../lib/labels';
+import { effectiveContact, relatedDocs } from '../../lib/service';
 import { CompleteTaskSheet } from './CompleteTaskSheet';
 
 export const BUCKET_COLORS = { overdue: '#ff3b30', today: '#ff9500', week: '#007aff', month: '#5856d6', later: '#8e8e93', nodate: '#8e8e93', done: '#34c759', paused: '#8e8e93' };
@@ -26,11 +30,14 @@ export default function TaskDetail() {
   const rooms = useRooms(); const roomMap = useMap(rooms);
   const catMap = useMap(useCategories());
   const areaMap = useMap(useLiveQuery(() => db.areas.toArray()));
+  const contactMap = useMap(useLiveQuery(() => db.contacts.toArray()));
+  const docs = useLiveQuery(() => (task ? relatedDocs(task) : []), [task?.itemId, task?.areaId]) ?? [];
   const [completing, setCompleting] = useState(false);
 
   if (task === undefined) return <Page><PageHeader title="" back="/udrzba" /></Page>;
   if (!task) return <Page><PageHeader title="Úkol nenalezen" back="/udrzba" /></Page>;
   const b = dueBucket(task);
+  const firm = effectiveContact(task, item, areaMap, contactMap);
   const freq = task.frequency === 'custom' ? `Každých ${task.customInterval} ${UNIT_LABELS[task.customUnit ?? 'days']}` : FREQUENCY_LABELS[task.frequency];
 
   return (
@@ -39,6 +46,7 @@ export default function TaskDetail() {
         subtitle={<span className="inline-flex gap-1.5 flex-wrap">
           <Badge color={BUCKET_COLORS[b]}>{task.status === 'active' ? fmtRelative(task.nextDue) : TASK_STATUS_LABELS[task.status]}</Badge>
           <Badge color="#8e8e93">{freq}</Badge>
+          {task.performer === 'firm' ? <Badge color="#5856d6">Servisní firma</Badge> : null}
           {task.archived ? <Badge color="#ff9500">Archivováno</Badge> : null}
         </span>}
         actions={<button className="btn-secondary" onClick={() => nav(`/udrzba/${task.id}/upravit`)}><Pencil size={16} /> <span className="hidden sm:inline">Upravit</span></button>} />
@@ -48,6 +56,28 @@ export default function TaskDetail() {
       )}
 
       {task.description && <div className="card-pad mt-4 whitespace-pre-wrap text-[15px]">{task.description}</div>}
+
+      {firm && (
+        <Section title={task.performer === 'firm' ? 'Kdo provádí' : 'Servisní firma'}>
+          <ContactCard contact={firm.contact} note={firm.source !== 'úkol' ? `firma ${firm.source === 'zařízení' ? 'zařízení' : 'oblasti'}` : undefined} subject={task.title} />
+        </Section>
+      )}
+      {!firm && task.performer === 'firm' && (
+        <Section title="Kdo provádí">
+          <div className="card-pad text-[14px] text-ios-gray">Servisní firma zatím není určena. <button className="text-ios-blue" onClick={() => nav(`/udrzba/${task.id}/upravit`)}>Vybrat firmu</button></div>
+        </Section>
+      )}
+
+      {docs.length > 0 && (
+        <Section title={`Návody a dokumenty (${docs.length})`}>
+          <List>
+            {docs.map((d) => (
+              <Row key={d.id} icon={<BookOpen size={16} />} iconColor={d.category === 'manual' ? '#ff9500' : '#8e8e93'} title={<span className="block truncate">{d.name}</span>}
+                subtitle={`${DOC_CATEGORY_LABELS[d.category]} · ${d.from}`} onClick={() => d.fileId && openStoredFile(d.fileId).catch((e) => toast((e as Error).message, 'error'))} />
+            ))}
+          </List>
+        </Section>
+      )}
 
       <Section title="Detail">
         <List>

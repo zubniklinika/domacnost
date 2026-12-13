@@ -93,6 +93,13 @@ describe('import z RODINY', () => {
     expect(areas.get(areas.get(tcTask.areaId!)!.parentId!)?.name).toBe('Dům');
     const filtr = (await db.tasks.toArray()).find((t) => t.title === 'Vyčistit filtr pračky')!;
     expect(filtr.areaId).toBeTruthy(); // bez oblasti v RODINĚ → zařazeno automaticky
+    // dodavatel úkolu → servisní firma, úkol se zobrazí v Servisu
+    const firm = (await db.contacts.toArray())[0];
+    expect(tcTask.contactId).toBe(firm.id);
+    expect(tcTask.performer).toBe('firm');
+    expect(firm.type).toBe('service');
+    expect(filtr.performer).toBe('self');
+    expect((await db.items.get(tcTask.itemId!))?.contactId).toBe(firm.id);
 
     const before = { items: await db.items.count(), tasks: await db.tasks.count(), files: await db.files.count(), vals: await db.valuations.count() };
     const pv2 = await previewRodina(p);

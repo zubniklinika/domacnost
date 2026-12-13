@@ -25,7 +25,8 @@ function linkFilter(links: AttachLinks) {
     (!links.taskId || d.taskId === links.taskId) &&
     (!links.taskLogId || d.taskLogId === links.taskLogId) &&
     (!links.serviceId || d.serviceId === links.serviceId) &&
-    (!links.roomId || d.roomId === links.roomId);
+    (!links.roomId || d.roomId === links.roomId) &&
+    (!links.areaId || d.areaId === links.areaId);
 }
 
 async function queryDocs(links: AttachLinks): Promise<DocumentRecord[]> {

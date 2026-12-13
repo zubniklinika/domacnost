@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { ContactSelect } from '../../components/ContactCard';
 import { Camera, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -145,6 +146,7 @@ export default function ItemForm() {
           <Grid>
             <Field label="Datum pořízení" error={errors.purchaseDate}><TextInput type="date" value={f.purchaseDate ?? ''} onChange={(e) => set('purchaseDate', e.target.value || undefined)} /></Field>
             <Field label="Dodavatel"><TextInput value={f.supplier ?? ''} onChange={(e) => set('supplier', e.target.value)} list="suppliers" /></Field>
+            <Field label="Servisní firma" hint="Zobrazí se u údržby a servisu zařízení"><ContactSelect value={f.contactId} onChange={(v) => set('contactId', v)} /></Field>
             <Field label="Záruka od"><TextInput type="date" value={f.warrantyFrom ?? ''} onChange={(e) => set('warrantyFrom', e.target.value || undefined)} /></Field>
             <Field label="Záruka do" error={errors.warrantyTo}><TextInput type="date" value={f.warrantyTo ?? ''} onChange={(e) => set('warrantyTo', e.target.value || undefined)} /></Field>
           </Grid>

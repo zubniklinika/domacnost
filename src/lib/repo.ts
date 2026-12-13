@@ -258,8 +258,11 @@ export async function saveContact(draft: Draft<Contact>): Promise<string> {
 }
 
 export async function hardDeleteContact(id: string) {
-  await db.transaction('rw', db.contacts, db.services, async () => {
+  await db.transaction('rw', [db.contacts, db.services, db.tasks, db.items, db.areas], async () => {
     await db.services.where('contactId').equals(id).modify({ contactId: null });
+    await db.tasks.where('contactId').equals(id).modify({ contactId: null });
+    await db.areas.where('contactId').equals(id).modify({ contactId: null });
+    await db.items.filter((i) => i.contactId === id).modify({ contactId: null });
     await db.contacts.delete(id);
   });
 }

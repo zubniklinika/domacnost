@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { ContactCard } from '../../components/ContactCard';
 import { Archive, ArchiveRestore, ClipboardList, Copy, MoveRight, Pencil, Plus, Printer, QrCode, Trash2, Wrench } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -109,6 +110,10 @@ export default function ItemDetail() {
         categories={['photo', 'invoice', 'receipt', 'manual', 'datasheet', 'warranty', 'service', 'other']}
         defaultCategory="invoice" coverId={item.coverPhotoId}
         onSetCover={async (docId) => { await saveItem({ ...item, coverPhotoId: docId }); toast('Titulní fotografie nastavena'); }} />
+
+      {item.contactId && contacts.get(item.contactId) && !contacts.get(item.contactId)!.archived && (
+        <Section title="Servisní firma"><ContactCard contact={contacts.get(item.contactId)!} subject={item.name} /></Section>
+      )}
 
       <Section title="Plán údržby" action={<button className="btn-plain h-8 text-[14px]" onClick={() => nav(`/udrzba/novy?polozka=${item.id}`)}><Plus size={16} /> Úkol</button>}>
         {tasks.length === 0 ? <div className="card-pad text-[14px] text-ios-gray">Zařízení nemá nastavenou pravidelnou údržbu.</div> : (

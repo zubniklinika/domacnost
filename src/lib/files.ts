@@ -35,6 +35,7 @@ export interface AttachLinks {
   taskLogId?: string | null;
   serviceId?: string | null;
   roomId?: string | null;
+  areaId?: string | null;
 }
 
 export class StorageFullError extends Error {}
@@ -57,7 +58,7 @@ export async function addDocumentFromFile(
     id: uid(), name: meta.name || file.name.replace(/\.[^.]+$/, ''), category, fileId: stored.id, mime,
     size: blob.size, date: meta.date ?? today(), note: meta.note, itemId: links.itemId ?? null,
     taskId: links.taskId ?? null, taskLogId: links.taskLogId ?? null, serviceId: links.serviceId ?? null,
-    roomId: links.roomId ?? null, createdAt: ts, updatedAt: ts, archived: 0,
+    roomId: links.roomId ?? null, areaId: links.areaId ?? null, createdAt: ts, updatedAt: ts, archived: 0,
   };
   try {
     await db.transaction('rw', db.files, db.documents, db.activity, async () => {

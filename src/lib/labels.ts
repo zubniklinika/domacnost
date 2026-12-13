@@ -46,6 +46,14 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   done: 'Dokončeno',
 };
 
+export const CONTACT_TYPE_LABELS: Record<import('../db/types').ContactType, string> = {
+  service: 'Servis',
+  revision: 'Revize',
+  craftsman: 'Řemeslník',
+  supplier: 'Dodavatel',
+  other: 'Ostatní',
+};
+
 export const SERVICE_TYPE_LABELS: Record<ServiceType, string> = {
   maintenance: 'Pravidelná údržba',
   revision: 'Revize',
