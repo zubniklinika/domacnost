@@ -76,7 +76,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
         <Stat label="Evidované položky" value={t.count} onClick={() => nav('/inventar')} />
         <Stat label="Pořizovací hodnota" value={fmtMoney(t.purchase)} onClick={() => nav('/statistiky')} />
-        <Stat label="Aktuální hodnota" value={fmtMoney(t.market)} hint={t.replacement ? `Reprodukční ${fmtMoney(t.replacement)}` : undefined} onClick={() => nav('/statistiky')} />
+        <Stat label="Aktuální hodnota" value={fmtMoney(t.market)} onClick={() => nav('/statistiky')} />
         <Stat label="Údržba po termínu" value={b.overdue.length} color={b.overdue.length ? '#ff3b30' : undefined} hint={`${b.today.length} dnes · ${b.week.length} tento týden`} onClick={() => nav('/udrzba')} />
       </div>
 

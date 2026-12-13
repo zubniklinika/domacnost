@@ -52,11 +52,10 @@ export default function RoomDetail() {
       {room.photoId && <div className="card overflow-hidden mt-3 max-h-72"><Thumb fileId={room.photoId} className="w-full h-72" /></div>}
       {room.note && <div className="card-pad mt-3 text-[15px] whitespace-pre-wrap">{room.note}</div>}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mt-4">
         <Stat label="Položek" value={t.count} />
         <Stat label="Pořizovací hodnota" value={fmtMoney(t.purchase)} />
         <Stat label="Aktuální hodnota" value={fmtMoney(t.market)} color="#007aff" />
-        <Stat label="Reprodukční hodnota" value={fmtMoney(t.replacement)} color="#34c759" />
       </div>
 
       <Section title="Podřízené prostory" action={<button className="btn-plain h-8 text-[14px]" onClick={() => setSub(true)}><Plus size={16} /> Prostor</button>}>

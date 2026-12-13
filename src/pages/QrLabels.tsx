@@ -1,4 +1,5 @@
-import { Printer } from 'lucide-react';
+import { Loader2, Printer } from 'lucide-react';
+import { isAppleTouch, printPdf, renderToPdf } from '../lib/pdf';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { QrImage, itemUrl } from '../components/QR';
@@ -25,20 +26,30 @@ export default function QrLabels() {
   const [size, setSize] = useState<Size>('M');
   const [showRoom, setShowRoom] = useState(true);
   const [copies, setCopies] = useState(1);
+  const [busy, setBusy] = useState(false);
 
   const list = useMemo(() => items.filter((i) => (!room || i.roomId === room) && itemMatchesQuery(i, q, roomMap, catMap)).sort((a, b) => a.name.localeCompare(b.name, 'cs')), [items, room, q, roomMap, catMap]);
   const chosen = items.filter((i) => selected.has(i.id)).sort((a, b) => a.name.localeCompare(b.name, 'cs'));
   const labels = chosen.flatMap((i) => Array.from({ length: copies }, (_, k) => ({ i, k })));
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const S = SIZES[size];
+  // Na iPhonu/iPadu (zejména v aplikaci z plochy) window.print() nefunguje – vytvoří se PDF a otevře nabídka s volbou Tisk.
+  const doPrint = async () => {
+    if (!isAppleTouch()) { window.print(); return; }
+    setBusy(true);
+    try {
+      const blob = await renderToPdf(<Sheet labels={labels} S={S} showRoom={showRoom} roomOf={(id) => roomPath(id, roomMap)} />, 718);
+      await printPdf(blob, 'qr-stitky.pdf', 'QR štítky');
+    } finally { setBusy(false); }
+  };
 
   return (
     <Page>
       <div className="no-print">
         <PageHeader back title="QR štítky" subtitle="Po načtení kódu se otevře karta zařízení v aplikaci"
-          actions={<button className="btn-primary" disabled={!chosen.length} onClick={() => window.print()}><Printer size={17} /> Tisknout ({labels.length})</button>} />
-        <div className="grid md:grid-cols-[1fr_1.2fr] gap-4 mt-3">
-          <div>
+          actions={<button className="btn-primary" disabled={!chosen.length} onClick={doPrint}>{busy ? <Loader2 size={17} className="animate-spin" /> : <Printer size={17} />} Tisknout ({labels.length})</button>} />
+        <div className="grid grid-cols-1 md:grid-cols-[1fr_1.2fr] gap-4 mt-3">
+          <div className="min-w-0">
             <Section title="Výběr položek" action={<div className="flex gap-1">
               <button className="btn-plain h-7 text-[13px]" onClick={() => setSelected(new Set([...selected, ...list.map((i) => i.id)]))}>Vše</button>
               <button className="btn-plain h-7 text-[13px]" onClick={() => setSelected(new Set())}>Nic</button>
@@ -67,7 +78,7 @@ export default function QrLabels() {
               </div>
             </Section>
           </div>
-          <Section title="Náhled">
+          <Section title="Náhled" className="min-w-0">
             <div className="card-pad">{chosen.length === 0 ? <div className="text-ios-gray text-[14px] text-center py-10">Vyberte položky vlevo.</div> : <Sheet labels={labels} S={S} showRoom={showRoom} roomOf={(id) => roomPath(id, roomMap)} />}</div>
           </Section>
         </div>

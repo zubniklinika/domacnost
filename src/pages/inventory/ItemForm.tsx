@@ -157,7 +157,6 @@ export default function ItemForm() {
           <Grid>
             <Field label="Pořizovací cena" hint={VALUATION_HINTS.purchase} error={errors.purchasePrice}><MoneyInput value={f.purchasePrice} onChange={(v) => set('purchasePrice', v)} /></Field>
             <Field label="Aktuální tržní hodnota" hint={VALUATION_HINTS.market} error={errors.marketValue}><MoneyInput value={f.marketValue} onChange={(v) => set('marketValue', v)} /></Field>
-            <Field label="Reprodukční hodnota" hint={VALUATION_HINTS.replacement} error={errors.replacementValue}><MoneyInput value={f.replacementValue} onChange={(v) => set('replacementValue', v)} /></Field>
             <Field label="Datum posledního ocenění"><TextInput type="date" value={f.lastValuationDate ?? ''} onChange={(e) => set('lastValuationDate', e.target.value || undefined)} /></Field>
           </Grid>
           {(valuesChanged || !id) && (

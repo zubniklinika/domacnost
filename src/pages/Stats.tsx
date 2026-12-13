@@ -8,6 +8,7 @@ import { Empty, List, Page, PageHeader, Row, Section, Segmented, Select, Stat } 
 import { db } from '../db/db';
 import type { ValuationType } from '../db/types';
 import { downloadBlob } from '../lib/files';
+import { elementToPdf, isAppleTouch, printPdf } from '../lib/pdf';
 import { fmtDate, fmtMoney, fmtMoneyCompact, sum, today } from '../lib/format';
 import { roomPath, useCategories, useItems, useMap, useRooms } from '../lib/hooks';
 import { totals } from '../lib/inventory';
@@ -71,14 +72,14 @@ export default function Stats() {
   // ─── Exporty ───
   const stamp = today();
   const exportInventory = () => downloadBlob(toCsv([
-    ['Název', 'Značka', 'Model', 'Výrobní číslo', 'Sériové číslo', 'Kategorie', 'Místnost', 'Umístění', 'Datum pořízení', 'Dodavatel', 'Pořizovací cena', 'Tržní hodnota', 'Reprodukční hodnota', 'Datum ocenění', 'Záruka do', 'Stav', 'Poznámka'],
-    ...items.map((i) => [i.name, i.brand, i.model, i.manufacturerNumber, i.serialNumber, topCategoryName(i.categoryId, catMap), roomPath(i.roomId, roomMap), i.location, i.purchaseDate, i.supplier, i.purchasePrice, i.marketValue, i.replacementValue, i.lastValuationDate, i.warrantyTo, i.condition ? CONDITION_LABELS[i.condition] : '', i.note]),
+    ['Název', 'Značka', 'Model', 'Výrobní číslo', 'Sériové číslo', 'Kategorie', 'Místnost', 'Umístění', 'Datum pořízení', 'Dodavatel', 'Pořizovací cena', 'Tržní hodnota', 'Datum ocenění', 'Záruka do', 'Stav', 'Poznámka'],
+    ...items.map((i) => [i.name, i.brand, i.model, i.manufacturerNumber, i.serialNumber, topCategoryName(i.categoryId, catMap), roomPath(i.roomId, roomMap), i.location, i.purchaseDate, i.supplier, i.purchasePrice, i.marketValue, i.lastValuationDate, i.warrantyTo, i.condition ? CONDITION_LABELS[i.condition] : '', i.note]),
   ]), `domacnost-inventar-${stamp}.csv`);
   const exportCosts = () => downloadBlob(toCsv([
     ['Datum', 'Zdroj', 'Zařízení', 'Kategorie', 'Popis', 'Částka'],
     ...costs.map((c) => [c.date, c.source === 'maintenance' ? 'Údržba' : SERVICE_TYPE_LABELS[c.source], c.itemId ? itemMap.get(c.itemId)?.name : '', topCategoryName(c.categoryId, catMap), c.label, c.amount]),
   ]), `domacnost-naklady-${year}-${stamp}.csv`);
-  const exportValueTimeline = () => downloadBlob(toCsv([['Měsíc', 'Pořizovací', 'Tržní', 'Reprodukční'], ...timeline.map((p) => [p.month, p.purchase, p.market, p.replacement])]), `domacnost-vyvoj-hodnoty-${stamp}.csv`);
+  const exportValueTimeline = () => downloadBlob(toCsv([['Měsíc', 'Pořizovací', 'Tržní'], ...timeline.map((p) => [p.month, p.purchase, p.market])]), `domacnost-vyvoj-hodnoty-${stamp}.csv`);
   const exportHistory = () => {
     if (hist === 'maintenance') return downloadBlob(toCsv([['Datum', 'Úkol', 'Činnost', 'Zařízení', 'Osoba', 'Náklady', 'Poznámka'], ...logs.sort((a, b) => b.date.localeCompare(a.date)).map((l) => { const tk = taskMap.get(l.taskId); return [l.date, tk?.title, l.activity, tk?.itemId ? itemMap.get(tk.itemId)?.name : tk?.area, l.person, l.cost, l.note]; })]), `domacnost-historie-udrzby-${stamp}.csv`);
     if (hist === 'valuations') return downloadBlob(toCsv([['Datum', 'Položka', 'Typ ocenění', 'Hodnota', 'Poznámka'], ...vals.sort((a, b) => b.date.localeCompare(a.date)).map((v) => [v.date, itemMap.get(v.itemId)?.name, VALUATION_LABELS[v.type], v.value, v.note])]), `domacnost-historie-oceneni-${stamp}.csv`);
@@ -88,7 +89,11 @@ export default function Stats() {
 
   return (
     <Page>
-      <PageHeader title="Historie a statistiky" actions={<button className="btn-icon" title="Tisk" onClick={() => window.print()}><Printer size={20} /></button>} />
+      <PageHeader title="Historie a statistiky" actions={<button className="btn-icon" title="Tisk" aria-label="Tisk" onClick={async () => {
+        if (!isAppleTouch()) { window.print(); return; }
+        const el = document.querySelector('main') as HTMLElement | null;
+        if (el) await printPdf(await elementToPdf(el), `domacnost-statistiky-${today()}.pdf`, 'Historie a statistiky');
+      }}><Printer size={20} /></button>} />
       <div className="flex flex-wrap items-center gap-2 mt-2 no-print">
         <Segmented value={tab} onChange={setTab} options={[{ value: 'value', label: 'Hodnota majetku' }, { value: 'costs', label: 'Náklady' }, { value: 'history', label: 'Historie' }]} />
         <button className={`btn-plain h-8 text-[13px] ml-auto ${tables ? 'bg-ios-blue/10' : ''}`} onClick={() => setTables(!tables)}><Table2 size={15} /> Tabulky</button>
@@ -96,11 +101,10 @@ export default function Stats() {
 
       {tab === 'value' && (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
             <Stat label="Položek" value={t.count} />
             <Stat label={VALUATION_LABELS.purchase} value={fmtMoney(t.purchase)} />
             <Stat label={VALUATION_LABELS.market} value={fmtMoney(t.market)} />
-            <Stat label={VALUATION_LABELS.replacement} value={fmtMoney(t.replacement)} />
           </div>
           <Section title="Vývoj hodnoty inventáře" action={<button className="btn-plain h-8 text-[13px] no-print" onClick={exportValueTimeline}><Download size={15} /> CSV</button>}>
             <div className="card-pad">
@@ -115,12 +119,12 @@ export default function Stats() {
                         <ChartTooltipBox title={monthLabel(String(label))} rows={payload.map((p) => ({ label: VALUATION_LABELS[p.dataKey as ValuationType], value: fmtMoney(Number(p.value)), color: String(p.color) }))} />
                       ) : null} />
                       <Legend formatter={(v) => <span className="text-[12px] text-ios-label">{VALUATION_LABELS[v as ValuationType]}</span>} iconType="plainline" />
-                      {(['market', 'purchase', 'replacement'] as ValuationType[]).map((k) => <Line key={k} type="monotone" dataKey={k} stroke={VALUE_COLORS[k]} strokeWidth={2} dot={false} activeDot={{ r: 4 }} />)}
+                      {(['market', 'purchase'] as ValuationType[]).map((k) => <Line key={k} type="monotone" dataKey={k} stroke={VALUE_COLORS[k]} strokeWidth={2} dot={false} activeDot={{ r: 4 }} />)}
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
               )}
-              {tables && timeline.length > 0 && <DataTable head={['Měsíc', 'Pořizovací', 'Tržní', 'Reprodukční']} rows={timeline.slice().reverse().map((p) => [monthLabel(p.month), fmtMoney(p.purchase), fmtMoney(p.market), fmtMoney(p.replacement)])} />}
+              {tables && timeline.length > 0 && <DataTable head={['Měsíc', 'Pořizovací', 'Tržní']} rows={timeline.slice().reverse().map((p) => [monthLabel(p.month), fmtMoney(p.purchase), fmtMoney(p.market)])} />}
             </div>
           </Section>
           <div className="grid lg:grid-cols-2 gap-x-4">

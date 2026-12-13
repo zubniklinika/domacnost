@@ -135,10 +135,10 @@ export function buyerCsv(l: BuyerList): Blob {
   const t = lineTotals(l.lines);
   const rows: (string | number | null | undefined)[][] = [
     [l.name], ...(l.buyer ? [['Kupující', l.buyer]] : []), ['Stav k', l.snapshotAt.slice(0, 10)], [],
-    ['Název', 'Značka', 'Model', 'Místnost', 'Kategorie', 'Stav', 'Datum pořízení', 'Záruka do', 'Pořizovací cena', 'Aktuální hodnota', 'Reprodukční hodnota'],
-    ...l.lines.map((x) => [x.name, x.brand, x.model, x.room, x.category, x.condition ? CONDITION_LABELS[x.condition] : '', x.purchaseDate, x.warrantyTo, x.purchasePrice, x.marketValue, x.replacementValue]),
+    ['Název', 'Značka', 'Model', 'Místnost', 'Kategorie', 'Stav', 'Datum pořízení', 'Záruka do', 'Pořizovací cena', 'Aktuální hodnota'],
+    ...l.lines.map((x) => [x.name, x.brand, x.model, x.room, x.category, x.condition ? CONDITION_LABELS[x.condition] : '', x.purchaseDate, x.warrantyTo, x.purchasePrice, x.marketValue]),
     [],
-    ['Celkem', '', '', '', '', '', '', '', t.purchase, t.market, t.replacement],
+    ['Celkem', '', '', '', '', '', '', '', t.purchase, t.market],
     ...(l.askingPrice != null ? [['Cena pro kupce', '', '', '', '', '', '', '', '', l.askingPrice]] : []),
   ];
   return toCsv(rows);

@@ -11,9 +11,11 @@ import { addValuation, deleteValuation } from '../../lib/repo';
 
 export const VALUE_COLORS: Record<ValuationType, string> = { market: '#007aff', purchase: '#ff9500', replacement: '#248a3d' };
 const COLORS = VALUE_COLORS;
+/** Zobrazované typy ocenění (reprodukční hodnota se v aplikaci nepoužívá; starší záznamy zůstávají uložené). */
+const SHOWN: ValuationType[] = ['purchase', 'market'];
 
 export function ValuationSection({ item }: { item: Item }) {
-  const vals = useLiveQuery(() => db.valuations.where('itemId').equals(item.id).toArray(), [item.id]) ?? [];
+  const vals = (useLiveQuery(() => db.valuations.where('itemId').equals(item.id).toArray(), [item.id]) ?? []).filter((v) => SHOWN.includes(v.type));
   const sorted = [...vals].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<ValuationType>('market');
@@ -41,9 +43,9 @@ export function ValuationSection({ item }: { item: Item }) {
 
   return (
     <Section title="Ocenění" action={<button className="btn-plain h-8 text-[14px]" onClick={() => { setDate(today()); setOpen(true); }}><Plus size={16} /> Nové ocenění</button>}>
-      <div className="grid grid-cols-3 gap-2">
-        {(['purchase', 'market', 'replacement'] as ValuationType[]).map((t) => {
-          const v = t === 'purchase' ? item.purchasePrice : t === 'market' ? item.marketValue : item.replacementValue;
+      <div className="grid grid-cols-2 gap-2">
+        {SHOWN.map((t) => {
+          const v = t === 'purchase' ? item.purchasePrice : item.marketValue;
           return (
             <div key={t} className="card-pad py-3" title={VALUATION_HINTS[t]}>
               <div className="text-[11px] sm:text-[12px] text-ios-gray leading-tight">{VALUATION_LABELS[t]}</div>
@@ -62,7 +64,7 @@ export function ValuationSection({ item }: { item: Item }) {
               <XAxis dataKey="date" tickFormatter={(d) => fmtDate(d)} tick={{ fontSize: 11, fill: '#8e8e93' }} axisLine={false} tickLine={false} />
               <YAxis tickFormatter={(v) => fmtMoneyCompact(v)} tick={{ fontSize: 11, fill: '#8e8e93' }} axisLine={false} tickLine={false} width={60} />
               <Tooltip formatter={(v, n) => [fmtMoney(Number(v)), VALUATION_LABELS[n as ValuationType]]} labelFormatter={(d) => fmtDate(String(d))} />
-              {(['purchase', 'market', 'replacement'] as ValuationType[]).map((t) => <Line key={t} type="stepAfter" dataKey={t} stroke={COLORS[t]} strokeWidth={2} dot={{ r: 3 }} connectNulls />)}
+              {SHOWN.map((t) => <Line key={t} type="stepAfter" dataKey={t} stroke={COLORS[t]} strokeWidth={2} dot={{ r: 3 }} connectNulls />)}
             </LineChart>
           </ResponsiveContainer>
         </div>
@@ -92,7 +94,7 @@ export function ValuationSection({ item }: { item: Item }) {
         <div className="space-y-3">
           <Field label="Typ ocenění" hint={VALUATION_HINTS[type]}>
             <Select value={type} onChange={(v) => setType(v as ValuationType)}>
-              {(['market', 'replacement', 'purchase'] as ValuationType[]).map((t) => <option key={t} value={t}>{VALUATION_LABELS[t]}</option>)}
+              {(['market', 'purchase'] as ValuationType[]).map((t) => <option key={t} value={t}>{VALUATION_LABELS[t]}</option>)}
             </Select>
           </Field>
           <div className="grid grid-cols-2 gap-3">

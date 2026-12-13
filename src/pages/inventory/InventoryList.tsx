@@ -1,9 +1,9 @@
-import { Boxes, CheckSquare, DoorOpen, Filter, HandCoins, LayoutGrid, List as ListIcon, MoveRight, Plus, Tags, X } from 'lucide-react';
+import { Boxes, CheckSquare, ChevronsDownUp, ChevronsUpDown, DoorOpen, Filter, HandCoins, LayoutGrid, List as ListIcon, MoveRight, Plus, Tags, X } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Fab } from '../../components/Layout';
-import { Badge, Empty, Field, IconBadge, List, MoneyInput, Page, PageHeader, SearchInput, Section, Segmented, Select, Sheet, TextArea, TextInput, useUI } from '../../components/ui';
+import { Badge, Empty, Field, List, MoneyInput, Page, PageHeader, SearchInput, Segmented, Select, Sheet, TextArea, TextInput, useUI } from '../../components/ui';
 import { db } from '../../db/db';
 import type { Item } from '../../db/types';
 import { fmtMoney, nowIso, today } from '../../lib/format';
@@ -13,6 +13,7 @@ import { CONDITION_LABELS } from '../../lib/labels';
 import { logActivity, moveItems } from '../../lib/repo';
 import { addToBuyerList, createBuyerList, resolveScope } from '../../lib/buyer';
 import { ItemCardTile, ItemRow } from './ItemCard';
+import { GroupCard } from '../../components/GroupCard';
 
 type Mode = 'all' | 'rooms' | 'categories';
 
@@ -101,6 +102,19 @@ export default function InventoryList() {
   const t = totals(filtered);
   const activeFilters = [roomFilter, catFilter, condFilter, warrantyFilter].filter(Boolean).length;
 
+  // rozbalené skupiny (pamatuje si zvlášť místnosti a kategorie); při hledání/filtru je vše rozbalené
+  const [openMap, setOpenMap] = useState<Record<string, string[]>>(() => {
+    try { return JSON.parse(localStorage.getItem('inv.open') ?? '{}'); } catch { return {}; }
+  });
+  const searching = !!q.trim() || activeFilters > 0;
+  const isOpen = (k: string) => searching || (openMap[mode] ?? []).includes(k);
+  const setOpenList = (list: string[]) => {
+    const next = { ...openMap, [mode]: list };
+    setOpenMap(next); localStorage.setItem('inv.open', JSON.stringify(next));
+  };
+  const toggleOpen = (k: string) => { const cur = openMap[mode] ?? []; setOpenList(cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]); };
+  const allOpen = groups.every((g) => isOpen(g.key));
+
   const toggle = (id: string) => {
     if (effectiveIds.has(id) && !selected.has(id)) {
       // položka je vybraná přes celou místnost/kategorii → celek se rozloží na jednotlivé položky bez této
@@ -161,6 +175,11 @@ export default function InventoryList() {
         <div className="flex flex-wrap items-center gap-2">
           <Segmented value={mode} onChange={(v) => setParam('podle', v === 'all' ? null : v)}
             options={[{ value: 'all', label: 'Vše' }, { value: 'rooms', label: 'Podle místností' }, { value: 'categories', label: 'Podle kategorií' }]} />
+          {mode !== 'all' && !searching && (
+            <button className="btn-plain h-8 px-2 text-[13px]" onClick={() => setOpenList(allOpen ? [] : groups.map((g) => g.key))}>
+              {allOpen ? <><ChevronsDownUp size={15} /> Sbalit vše</> : <><ChevronsUpDown size={15} /> Rozbalit vše</>}
+            </button>
+          )}
           <div className="flex items-center gap-1 ml-auto">
             <button className="btn-secondary h-8 px-3 text-[13px]" onClick={() => setFiltersOpen(true)}>
               <Filter size={15} /> Filtr{activeFilters ? ` (${activeFilters})` : ''}
@@ -215,34 +234,33 @@ export default function InventoryList() {
       ) : filtered.length === 0 && items ? (
         <div className="mt-6"><Empty title="Nic nenalezeno" text="Zkuste upravit hledání nebo filtry." /></div>
       ) : (
-        groups.map((g) => (
-          <Section key={g.key} title={g.title ? (
-            <span className="flex items-center gap-2 min-w-0 normal-case tracking-normal text-[14px] text-ios-label font-semibold">
-              {selecting && g.key !== '_none' && (
-                <input type="checkbox" className="w-5 h-5 shrink-0 accent-ios-blue" aria-label={`Vybrat celou ${mode === 'rooms' ? 'místnost' : 'kategorii'} ${g.title}`}
-                  checked={(mode === 'rooms' ? selRooms : selCats).has(g.key)} onChange={() => toggleGroup(g.key)} />
-              )}
-              {g.icon && <IconBadge icon={g.icon} color={g.color} size={22} />}
-              <span className="truncate min-w-0">{g.title}</span>
-              <span className="text-ios-gray font-normal shrink-0">· {g.items.length} · {fmtMoney(totals(g.items).market)}</span>
-            </span>
-          ) : undefined}>
-            {viewState === 'cards' && !selecting ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                {g.items.map((i) => <ItemCardTile key={i.id} item={i} rooms={roomMap} cats={catMap} />)}
-              </div>
-            ) : (
-              <List>{g.items.map((i) => <ItemRow key={i.id} item={i} rooms={roomMap} cats={catMap} selectable={selecting} selected={effectiveIds.has(i.id)} onToggle={() => toggle(i.id)} />)}</List>
-            )}
-          </Section>
-        ))
+        groups.map((g) => {
+          const body = viewState === 'cards' && !selecting ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              {g.items.map((i) => <ItemCardTile key={i.id} item={i} rooms={roomMap} cats={catMap} />)}
+            </div>
+          ) : (
+            g.items.map((i) => <ItemRow key={i.id} item={i} rooms={roomMap} cats={catMap} selectable={selecting} selected={effectiveIds.has(i.id)} onToggle={() => toggle(i.id)} />)
+          );
+          if (!g.title) return viewState === 'cards' && !selecting ? <div key={g.key} className="mt-3">{body}</div> : <List key={g.key} className="mt-3">{body}</List>;
+          const gt = totals(g.items);
+          const whole = (mode === 'rooms' ? selRooms : selCats).has(g.key);
+          const picked = g.items.filter((i) => effectiveIds.has(i.id)).length;
+          return (
+            <GroupCard key={g.key} title={g.title} icon={g.icon} color={g.color} count={g.items.length} value={fmtMoney(gt.market)}
+              sub={selecting && picked > 0 ? <span className="text-ios-blue">{whole ? 'vybráno celé' : `vybráno ${picked}`}</span> : gt.purchase ? `pořízeno ${fmtMoney(gt.purchase)}` : undefined}
+              open={isOpen(g.key)} onToggle={() => toggleOpen(g.key)}
+              check={selecting && g.key !== '_none' ? { checked: whole, onChange: () => toggleGroup(g.key), label: `Vybrat celou ${mode === 'rooms' ? 'místnost' : 'kategorii'} ${g.title}` } : undefined}>
+              {viewState === 'cards' && !selecting ? <div className="p-3 bg-ios-bg">{body}</div> : body}
+            </GroupCard>
+          );
+        })
       )}
 
       {filtered.length > 0 && (
-        <div className="mt-6 grid grid-cols-3 gap-2 text-center">
-          <div className="card-pad py-3"><div className="text-[11px] text-ios-gray">Pořizovací</div><div className="font-semibold text-[15px]">{fmtMoney(t.purchase)}</div></div>
-          <div className="card-pad py-3"><div className="text-[11px] text-ios-gray">Tržní</div><div className="font-semibold text-[15px]">{fmtMoney(t.market)}</div></div>
-          <div className="card-pad py-3"><div className="text-[11px] text-ios-gray">Reprodukční</div><div className="font-semibold text-[15px]">{fmtMoney(t.replacement)}</div></div>
+        <div className="mt-6 grid grid-cols-2 gap-2 text-center">
+          <div className="card-pad py-3 min-w-0"><div className="text-[11px] text-ios-gray">Pořizovací cena</div><div className="font-semibold text-[15px] truncate">{fmtMoney(t.purchase)}</div></div>
+          <div className="card-pad py-3 min-w-0"><div className="text-[11px] text-ios-gray">Aktuální hodnota</div><div className="font-semibold text-[15px] truncate">{fmtMoney(t.market)}</div></div>
         </div>
       )}
 
