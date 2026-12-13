@@ -10,6 +10,7 @@ import {
 import { WrongPasswordError } from '../lib/crypto';
 import { fmtBytes, fmtDate } from '../lib/format';
 import { useSetting } from '../lib/hooks';
+import { RodinaImport } from './RodinaImport';
 import { checkIntegrity, getStorageInfo, repairIntegrity, requestPersistence, type IntegrityIssue, type StorageInfo } from '../lib/storage';
 
 const TABLE_LABELS: Record<string, string> = {
@@ -153,6 +154,13 @@ export default function Settings() {
           {issues && (issues.length === 0
             ? <div className="text-[14px] text-ios-green inline-flex items-center gap-1.5"><CheckCircle2 size={16} /> Databáze je v pořádku.</div>
             : <ul className="text-[14px] space-y-1">{issues.map((i) => <li key={i.kind} className="flex gap-2"><AlertTriangle size={15} className="text-ios-orange mt-0.5" />{i.message}: <b>{i.count}</b></li>)}</ul>)}
+        </div>
+      </Section>
+
+      <Section title="Import z aplikace RODINA">
+        <div className="card-pad space-y-3">
+          <p className="text-[14px] text-ios-label/80">Převezme inventář, místnosti, údržbu, servisní záznamy, dodavatele a fotografie. V RODINĚ otevřete <b>Inventář</b>, klepněte na ikonu <b>Export pro DOMÁCNOST</b>, soubor uložte a zde jej vyberte. Vše probíhá jen v tomto zařízení.</p>
+          <RodinaImport />
         </div>
       </Section>
 
