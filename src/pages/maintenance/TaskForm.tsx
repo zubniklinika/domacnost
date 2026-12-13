@@ -10,8 +10,11 @@ import { roomPath, useCategories, useItems, useMap, useRooms } from '../../lib/h
 import { FREQUENCY_LABELS, TASK_STATUS_LABELS, UNIT_LABELS } from '../../lib/labels';
 import { saveTask } from '../../lib/repo';
 import { areaTree, ensureAreaPath, suggestAreaPath } from '../../lib/areas';
-import { computeNextDue } from '../../lib/schedule';
+import { nextDueFor } from '../../lib/schedule';
 import { suggestPerformer } from '../../lib/service';
+import { MONTHS, SEASONS, suggestChecklists } from '../../lib/seasons';
+import type { SeasonKey } from '../../db/types';
+import { X } from 'lucide-react';
 
 type Form = Omit<MaintenanceTask, 'id' | 'createdAt' | 'updatedAt'>;
 
@@ -71,15 +74,30 @@ export default function TaskForm() {
     if (p !== f.performer) setF((x) => ({ ...x, performer: p }));
   }, [f.title, f.contactId, perfTouched, id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Sezónní checklist: navrhuj podle názvu u nového úkolu, dokud to uživatel nezmění.
+  const [checkTouched, setCheckTouched] = useState(false);
+  useEffect(() => {
+    if (id || checkTouched) return;
+    const c = suggestChecklists(f);
+    if (c.join() !== (f.checklists ?? []).join()) setF((x) => ({ ...x, checklists: c }));
+  }, [f.title, f.description, checkTouched, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleCheck = (k: SeasonKey) => {
+    setCheckTouched(true);
+    setF((x) => { const c = x.checklists ?? []; return { ...x, checklists: c.includes(k) ? c.filter((y) => y !== k) : [...c, k] }; });
+  };
+  const [fixedPick, setFixedPick] = useState('');
+
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
-  const suggested = f.lastDone ? computeNextDue(f.lastDone, f.frequency, f.customInterval, f.customUnit) : undefined;
+  const suggested = f.lastDone ? nextDueFor(f, f.lastDone) : undefined;
 
   const submit = async () => {
     const e = validateTask(f);
     setErrors(e);
     if (Object.keys(e).length) return toast('Zkontrolujte formulář', 'error');
     const areaId = f.areaId === undefined ? await ensureAreaPath(['Dům']) : f.areaId;
-    const nid = await saveTask({ ...f, id, title: f.title.trim(), areaId, areaAuto: false, performer: f.performer ?? suggestPerformer(f), performerAuto: false });
+    const nid = await saveTask({ ...f, id, title: f.title.trim(), areaId, areaAuto: false, performer: f.performer ?? suggestPerformer(f), performerAuto: false,
+      checklists: f.checklists ?? suggestChecklists(f), checklistAuto: false,
+      seasonFrom: f.seasonFrom && f.seasonTo ? f.seasonFrom : null, seasonTo: f.seasonFrom && f.seasonTo ? f.seasonTo : null, fixedDates: f.fixedDates ?? [] });
     toast('Uloženo');
     nav(`/udrzba/${nid}`, { replace: true });
   };
@@ -136,6 +154,51 @@ export default function TaskForm() {
               <ContactSelect value={f.contactId} onChange={(v) => set('contactId', v)} empty="— podle zařízení / oblasti —" />
             </Field>
           )}
+        </div>
+      </Section>
+      <Section title="Sezóna">
+        <div className="card-pad space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {SEASONS.map((se) => (
+              <label key={se.key} className="flex items-center gap-3 rounded-xl bg-ios-gray6 px-3 py-2.5 cursor-pointer min-w-0">
+                <input type="checkbox" className="w-5 h-5 shrink-0 accent-ios-blue" checked={!!f.checklists?.includes(se.key)} onChange={() => toggleCheck(se.key)} />
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-medium">{se.name}</span>
+                  <span className="block text-[12px] text-ios-gray">checklist {se.short}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Provádí se jen v měsících" hint="Termín mimo sezónu se posune na její začátek">
+              <div className="flex items-center gap-2">
+                <Select value={String(f.seasonFrom ?? '')} onChange={(v) => setF((x) => ({ ...x, seasonFrom: v ? Number(v) : null, seasonTo: v ? x.seasonTo ?? Number(v) : null }))}>
+                  <option value="">celý rok</option>
+                  {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+                </Select>
+                {f.seasonFrom ? <>
+                  <span className="text-ios-gray">–</span>
+                  <Select value={String(f.seasonTo ?? '')} onChange={(v) => set('seasonTo', v ? Number(v) : null)}>
+                    {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+                  </Select>
+                </> : null}
+              </div>
+            </Field>
+            <Field label="Pevné termíny v roce" hint="Mají přednost před frekvencí (např. 1. 4. a 1. 10.)">
+              <div className="flex flex-wrap items-center gap-2">
+                {(f.fixedDates ?? []).map((d) => (
+                  <span key={d} className="inline-flex items-center gap-1 h-8 pl-3 pr-1 rounded-full bg-ios-blue/10 text-ios-blue text-[14px]">
+                    {Number(d.slice(3))}. {Number(d.slice(0, 2))}.
+                    <button className="w-6 h-6 flex items-center justify-center" aria-label="Odebrat termín" onClick={() => set('fixedDates', (f.fixedDates ?? []).filter((x) => x !== d))}><X size={14} /></button>
+                  </span>
+                ))}
+                <TextInput type="date" className="w-auto min-w-0 flex-1" value={fixedPick} aria-label="Přidat pevný termín" onChange={(e) => {
+                  const v = e.target.value; setFixedPick('');
+                  if (v) { const md = v.slice(5); set('fixedDates', [...new Set([...(f.fixedDates ?? []), md])].sort()); }
+                }} />
+              </div>
+            </Field>
+          </div>
         </div>
       </Section>
       <Section title="Plán">

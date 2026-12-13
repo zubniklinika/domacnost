@@ -11,6 +11,7 @@ import { useItems, useMap, useRooms, useSetting } from '../lib/hooks';
 import { dueBucket } from '../lib/schedule';
 import { CompleteTaskSheet } from './maintenance/CompleteTaskSheet';
 import { TaskRow } from './maintenance/TaskRow';
+import { SeasonCards } from './maintenance/Seasons';
 
 export default function Dashboard() {
   const nav = useNavigate();
@@ -69,6 +70,8 @@ export default function Dashboard() {
         <Stat label="Tento týden" value={b.week.length} onClick={() => nav('/udrzba')} />
         <Stat label="Servis do 45 dní" value={upcomingService.length} onClick={() => nav('/servis')} />
       </div>
+
+      <SeasonCards tasks={tasks} onlyActive />
 
       {backupAge !== null && backupAge > 30 || (lastBackup === undefined && (items?.length ?? 0) > 0) ? (
         <button onClick={() => nav('/nastaveni')} className="card-pad mt-3 w-full flex items-center gap-3 text-left border border-ios-orange/30">

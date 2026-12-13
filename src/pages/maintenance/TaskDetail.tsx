@@ -16,6 +16,7 @@ import { openStoredFile } from '../../lib/files';
 import { DOC_CATEGORY_LABELS } from '../../lib/labels';
 import { effectiveContact, relatedDocs } from '../../lib/service';
 import { CompleteTaskSheet } from './CompleteTaskSheet';
+import { SEASONS, seasonText } from '../../lib/seasons';
 
 export const BUCKET_COLORS = { overdue: '#ff3b30', today: '#ff9500', week: '#007aff', month: '#5856d6', later: '#8e8e93', nodate: '#8e8e93', done: '#34c759', paused: '#8e8e93' };
 
@@ -37,6 +38,7 @@ export default function TaskDetail() {
   if (task === undefined) return <Page><PageHeader title="" back="/udrzba" /></Page>;
   if (!task) return <Page><PageHeader title="Úkol nenalezen" back="/udrzba" /></Page>;
   const b = dueBucket(task);
+  const checks = SEASONS.filter((se) => task.checklists?.includes(se.key));
   const firm = effectiveContact(task, item, areaMap, contactMap);
   const freq = task.frequency === 'custom' ? `Každých ${task.customInterval} ${UNIT_LABELS[task.customUnit ?? 'days']}` : FREQUENCY_LABELS[task.frequency];
 
@@ -46,6 +48,7 @@ export default function TaskDetail() {
         subtitle={<span className="inline-flex gap-1.5 flex-wrap">
           <Badge color={BUCKET_COLORS[b]}>{task.status === 'active' ? fmtRelative(task.nextDue) : TASK_STATUS_LABELS[task.status]}</Badge>
           <Badge color="#8e8e93">{freq}</Badge>
+          {checks.map((se) => <Badge key={se.key} color={se.color}>{se.name}</Badge>)}
           {task.performer === 'firm' ? <Badge color="#5856d6">Servisní firma</Badge> : null}
           {task.archived ? <Badge color="#ff9500">Archivováno</Badge> : null}
         </span>}
@@ -85,7 +88,9 @@ export default function TaskDetail() {
           <KeyVal label="Oblast" value={areaPath(task.areaId, areaMap) || task.area} />
           <KeyVal label="Místnost" value={roomPath(task.roomId, roomMap)} />
           <KeyVal label="Kategorie" value={task.categoryId ? catMap.get(task.categoryId)?.name : null} />
-          <KeyVal label="Frekvence" value={freq} />
+          <KeyVal label="Frekvence" value={task.fixedDates?.length ? `Pevné termíny: ${task.fixedDates.map((d) => `${Number(d.slice(3))}. ${Number(d.slice(0, 2))}.`).join(', ')}` : freq} />
+          <KeyVal label="Sezóna" value={seasonText(task.seasonFrom, task.seasonTo) || null} />
+          <KeyVal label="Checklist" value={checks.length ? checks.map((se) => <button key={se.key} className="text-ios-blue mr-3" onClick={() => nav(`/udrzba/sezona/${se.key}`)}>{se.name}</button>) : null} />
           <KeyVal label="Poslední provedení" value={task.lastDone && fmtDate(task.lastDone)} />
           <KeyVal label="Další provedení" value={task.nextDue ? fmtDate(task.nextDue) : 'Bez termínu'} />
           <KeyVal label="Odpovědná osoba" value={task.assignee} />

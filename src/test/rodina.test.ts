@@ -27,7 +27,7 @@ async function makeExport(tamper = false) {
     areas: [{ id: 'ar1', name: 'Dům', parentId: null, model: null, warrantyUntil: null, note: null, assetId: null, color: '#5856d6', icon: 'home' }, { id: 'ar2', name: 'Topení', parentId: 'ar1', model: null, warrantyUntil: null, note: null, assetId: null, color: '#ff3b30', icon: 'flame' }],
     tasks: [
       { id: 't1', title: 'Servis tepelného čerpadla', description: null, area: 'TECHNOLOGY', areaId: 'ar2', assetId: 'a1', assignee: null, dueDate: '2026-10-10', priority: 'HIGH', status: 'OPEN', recurrence: 'YEARLY', recurrenceStep: 1, estimatedCost: 3500, supplierId: 'sup1', fixedDates: [], seasonFrom: null, seasonTo: null, routine: false, checklists: [], lastDone: '2025-10-10', note: null, completions: [{ id: 'c1', date: '2025-10-10', cost: 3500, note: null, doneBy: 'Petr' }] },
-      { id: 't2', title: 'Vyčistit filtr pračky', description: null, area: 'HOUSE', areaId: null, assetId: 'a2', assignee: null, dueDate: null, priority: 'NORMAL', status: 'OPEN', recurrence: 'MONTHLY', recurrenceStep: 3, estimatedCost: null, supplierId: null, fixedDates: [], seasonFrom: null, seasonTo: null, routine: true, checklists: [], lastDone: null, note: null, completions: [] },
+      { id: 't2', title: 'Vyčistit filtr pračky', description: null, area: 'HOUSE', areaId: null, assetId: 'a2', assignee: null, dueDate: null, priority: 'NORMAL', status: 'OPEN', recurrence: 'MONTHLY', recurrenceStep: 3, estimatedCost: null, supplierId: null, fixedDates: ['10-15'], seasonFrom: 4, seasonTo: 10, routine: true, checklists: ['WINTER'], lastDone: null, note: null, completions: [] },
     ],
     files: [{ id: 'file1', name: 'cerpadlo.png', mime: 'image/png', size: photo.length, sha256: sha, kind: 'PHOTO', assetId: 'a1', serviceRecordId: null, date: '2025-10-10' }],
   };
@@ -99,6 +99,8 @@ describe('import z RODINY', () => {
     expect(tcTask.performer).toBe('firm');
     expect(firm.type).toBe('service');
     expect(filtr.performer).toBe('self');
+    expect([filtr.checklists, filtr.seasonFrom, filtr.seasonTo, filtr.fixedDates]).toEqual([['winter'], 4, 10, ['10-15']]);
+    expect(tcTask.checklists).toEqual([]);
     expect((await db.items.get(tcTask.itemId!))?.contactId).toBe(firm.id);
 
     const before = { items: await db.items.count(), tasks: await db.tasks.count(), files: await db.files.count(), vals: await db.valuations.count() };

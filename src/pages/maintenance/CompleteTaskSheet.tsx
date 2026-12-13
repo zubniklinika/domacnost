@@ -7,7 +7,7 @@ import { fmtDate, today } from '../../lib/format';
 import { completeTask, saveService } from '../../lib/repo';
 import { contactForTask, serviceTypeForTask } from '../../lib/service';
 import { ContactSelect } from '../../components/ContactCard';
-import { computeNextDue } from '../../lib/schedule';
+import { nextDueFor } from '../../lib/schedule';
 
 export function CompleteTaskSheet({ task, onClose, people }: { task: MaintenanceTask | null; onClose: () => void; people?: string[] }) {
   const { toast } = useUI();
@@ -31,7 +31,7 @@ export function CompleteTaskSheet({ task, onClose, people }: { task: Maintenance
   }, [task]);
 
   if (!task) return null;
-  const computed = computeNextDue(date || today(), task.frequency, task.customInterval, task.customUnit);
+  const computed = nextDueFor(task, date || today());
 
   const submit = async () => {
     if (!date) return toast('Zadejte datum', 'error');

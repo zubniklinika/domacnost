@@ -106,6 +106,15 @@ export interface MaintenanceTask extends BaseRecord {
   contactId?: ID | null;
   /** Úkol provádějící firma byl určen automaticky (podle názvu). */
   performerAuto?: boolean;
+  /** Sezónní checklisty: zazimování / jarní zprovoznění. undefined = zatím neurčeno. */
+  checklists?: SeasonKey[];
+  /** Checklist navržen automaticky podle názvu (lze změnit). */
+  checklistAuto?: boolean;
+  /** Sezóna úkolu (měsíce 1–12, od–do; může přes Nový rok). Termín mimo sezónu se posune na její začátek. */
+  seasonFrom?: number | null;
+  seasonTo?: number | null;
+  /** Pevné termíny v roce ve tvaru MM-DD (např. 04-01, 10-01). Mají přednost před frekvencí. */
+  fixedDates?: string[];
   roomId?: ID | null;
   categoryId?: ID | null;
   frequency: Frequency;
@@ -147,6 +156,8 @@ export interface ServiceRecord extends BaseRecord {
   nextServiceDate?: string;
   note?: string;
 }
+
+export type SeasonKey = 'winter' | 'spring';
 
 export type ContactType = 'service' | 'craftsman' | 'revision' | 'supplier' | 'other';
 

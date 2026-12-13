@@ -120,6 +120,8 @@ export async function initAreas(): Promise<void> {
   await autoAssignAreas();
   const { initServiceLinks } = await import('./service');
   await initServiceLinks();
+  const { initSeasons } = await import('./seasons');
+  await initSeasons();
 }
 
 /** „Wellness › Vířivka“ */

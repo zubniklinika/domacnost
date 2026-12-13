@@ -12,6 +12,7 @@ import { dueBucket, type DueBucket } from '../../lib/schedule';
 import { CompleteTaskSheet } from './CompleteTaskSheet';
 import { TaskRow } from './TaskRow';
 import { AreaGroups } from './AreaGroups';
+import { SeasonCards } from './Seasons';
 import { areaPath, areaTree } from '../../lib/areas';
 
 const GROUPS: { key: DueBucket; label: string }[] = [
@@ -79,6 +80,7 @@ export default function Maintenance() {
         </div>
       </div>
 
+      {tab === 'plan' && !q && !nActive && <SeasonCards tasks={tasks ?? []} />}
       {tab === 'plan' ? (
         tasks && tasks.length === 0 ? (
           <div className="mt-6"><Empty icon={<ClipboardList size={24} />} title="Žádné úkoly údržby" text="Vytvořte plán údržby pro zařízení a oblasti domu." action={<button className="btn-primary" onClick={() => nav('/udrzba/novy')}>Nový úkol</button>} /></div>

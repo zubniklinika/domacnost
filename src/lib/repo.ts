@@ -6,7 +6,7 @@ import type {
   ServiceRecord, TaskLog, Valuation, ValuationType,
 } from '../db/types';
 import { nowIso, today, uid } from './format';
-import { computeNextDue } from './schedule';
+import { nextDueFor } from './schedule';
 
 export async function logActivity(entity: ActivityEntity, text: string, entityId?: string) {
   await db.activity.add({ id: uid(), at: nowIso(), entity, entityId, text });
@@ -196,7 +196,7 @@ export async function completeTask(taskId: string, input: CompletionInput): Prom
     if (!task) throw new Error('Úkol neexistuje');
     const log: TaskLog = { id: uid(), taskId, date: input.date, activity: input.activity, cost: input.cost ?? null, note: input.note, person: input.person, createdAt: nowIso() };
     await db.taskLogs.add(log);
-    const nextDue = input.nextDueOverride || computeNextDue(input.date, task.frequency, task.customInterval, task.customUnit);
+    const nextDue = input.nextDueOverride || nextDueFor(task, input.date);
     await db.tasks.update(taskId, {
       lastDone: input.date,
       nextDue,

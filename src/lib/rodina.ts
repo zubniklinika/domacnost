@@ -2,6 +2,8 @@
 // Import je doplňující: nic nemaže ani nepřepisuje. Již importované záznamy se podle mapy
 // identifikátorů (settings „rodinaImportMap“) při opakovaném importu přeskočí.
 import { initServiceLinks } from './service';
+import { initSeasons } from './seasons';
+import type { SeasonKey } from '../db/types';
 import JSZip from 'jszip';
 import { db } from '../db/db';
 import type {
@@ -139,6 +141,12 @@ function fileCategory(f: RFile): DocCategory {
 const MONTHS = ['', 'leden', 'únor', 'březen', 'duben', 'květen', 'červen', 'červenec', 'srpen', 'září', 'říjen', 'listopad', 'prosinec'];
 const PRIORITY: Record<string, string> = { HIGH: 'vysoká', URGENT: 'naléhavá' };
 const CHECKLIST: Record<string, string> = { WINTER: 'zazimování', SPRING: 'jarní zprovoznění' };
+const CHECK_KEY: Record<string, SeasonKey> = { WINTER: 'winter', SPRING: 'spring' };
+const seasonFields = (t: { checklists?: string[]; seasonFrom: number | null; seasonTo: number | null; fixedDates?: string[] }) => ({
+  checklists: (t.checklists ?? []).map((c) => CHECK_KEY[c]).filter(Boolean), checklistAuto: false,
+  seasonFrom: t.seasonFrom && t.seasonTo ? t.seasonFrom : null, seasonTo: t.seasonFrom && t.seasonTo ? t.seasonTo : null,
+  fixedDates: (t.fixedDates ?? []).filter((x) => /^\d{2}-\d{2}$/.test(x)),
+});
 
 // ── Náhled a import ──
 
@@ -379,6 +387,14 @@ export async function importRodina(p: ParsedRodina, opt: ImportOptions): Promise
           if (ex && aid && (ex.areaId === undefined || ex.areaAuto) && ex.areaId !== aid) await db.tasks.update(ex.id, { areaId: aid, areaAuto: false });
           const cid = await contactFor(t.supplierId);
           if (ex && cid && !ex.contactId) await db.tasks.update(ex.id, { contactId: cid, ...(ex.performer === undefined || ex.performerAuto ? { performer: 'firm' as const, performerAuto: false } : {}) });
+          if (ex) {
+            const sf = seasonFields(t);
+            const upd: Partial<MaintenanceTask> = {};
+            if (ex.checklists === undefined || (ex.checklistAuto && sf.checklists.length)) { upd.checklists = sf.checklists; upd.checklistAuto = false; }
+            if (ex.seasonFrom === undefined || (ex.seasonFrom === null && sf.seasonFrom)) { upd.seasonFrom = sf.seasonFrom; upd.seasonTo = sf.seasonTo; }
+            if (ex.fixedDates === undefined || (!ex.fixedDates.length && sf.fixedDates.length)) upd.fixedDates = sf.fixedDates;
+            if (Object.keys(upd).length) await db.tasks.update(ex.id, upd);
+          }
           res.skipped++; continue;
         }
         const itemId = mapped(t.assetId) ?? (await areaItem(t.areaId)) ?? null;
@@ -403,6 +419,7 @@ export async function importRodina(p: ParsedRodina, opt: ImportOptions): Promise
           id: uid(), title: t.title, description: t.description ?? undefined, itemId,
           area: itemId ? undefined : (areaPath(t.areaId) || unmappedAsset || undefined),
           areaId: (await rodinaArea(t.areaId)) ?? undefined, areaAuto: false,
+          ...seasonFields(t),
           ...(t.supplierId ? { contactId: await contactFor(t.supplierId), performer: 'firm' as const, performerAuto: false } : {}),
           roomId: item?.roomId ?? null, categoryId: catName ? await getCategory(catName) : item?.categoryId ?? null,
           frequency, customInterval: rec.customInterval, customUnit: rec.customUnit,
@@ -468,5 +485,6 @@ export async function importRodina(p: ParsedRodina, opt: ImportOptions): Promise
   });
   await autoAssignAreas();
   await initServiceLinks();
+  await initSeasons();
   return res;
 }
