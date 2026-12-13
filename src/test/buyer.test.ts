@@ -80,7 +80,7 @@ describe('migrace databáze', () => {
     old.close();
     const neu = new DomacnostDB(name);
     await neu.open();
-    expect(neu.verno).toBe(2);
+    expect(neu.verno).toBeGreaterThanOrEqual(2);
     expect((await neu.items.get('x'))?.name).toBe('Stará položka');
     expect(await neu.buyerLists.count()).toBe(0);
     neu.close();

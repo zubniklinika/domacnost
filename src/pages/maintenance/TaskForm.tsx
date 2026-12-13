@@ -8,6 +8,7 @@ import { fmtDate } from '../../lib/format';
 import { roomPath, useCategories, useItems, useMap, useRooms } from '../../lib/hooks';
 import { FREQUENCY_LABELS, TASK_STATUS_LABELS, UNIT_LABELS } from '../../lib/labels';
 import { saveTask } from '../../lib/repo';
+import { areaTree, ensureAreaPath, suggestAreaPath } from '../../lib/areas';
 import { computeNextDue } from '../../lib/schedule';
 
 type Form = Omit<MaintenanceTask, 'id' | 'createdAt' | 'updatedAt'>;
@@ -30,6 +31,7 @@ export default function TaskForm() {
   const rooms = useRooms() ?? [];
   const cats = useCategories() ?? [];
   const roomMap = useMap(rooms);
+  const areas = useLiveQuery(() => db.areas.toArray()) ?? [];
   const people = useLiveQuery(async () => [...new Set([...(await db.tasks.toArray()).map((t) => t.assignee), ...(await db.taskLogs.toArray()).map((l) => l.person)].filter(Boolean) as string[])]) ?? [];
   const [f, setF] = useState<Form>({ title: '', frequency: 'yearly', status: 'active', customUnit: 'months', itemId: params.get('polozka') });
   const [loaded, setLoaded] = useState(!id);
@@ -46,6 +48,19 @@ export default function TaskForm() {
     if (it) setF((p) => ({ ...p, roomId: p.roomId ?? it.roomId, categoryId: p.categoryId ?? it.categoryId }));
   }, [f.itemId, items, id]);
 
+  // Nový úkol: navrhni oblast podle zařízení / názvu (jen dokud ji uživatel nezvolí sám).
+  const [areaTouched, setAreaTouched] = useState(false);
+  useEffect(() => {
+    if (id || areaTouched || !areas.length) return;
+    const it = items.find((i) => i.id === f.itemId);
+    if (!f.itemId && !f.title.trim()) return;
+    const path = suggestAreaPath({ title: f.title, area: f.area }, it);
+    const top = areas.find((a) => !a.archived && !a.parentId && a.name === path[0]);
+    const sub = top && path[1] ? areas.find((a) => !a.archived && a.parentId === top.id && a.name === path[1]) : undefined;
+    const aid = sub?.id ?? top?.id;
+    if (aid && aid !== f.areaId) setF((p) => ({ ...p, areaId: aid }));
+  }, [f.itemId, f.title, items, areas, id, areaTouched]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
   const suggested = f.lastDone ? computeNextDue(f.lastDone, f.frequency, f.customInterval, f.customUnit) : undefined;
 
@@ -53,7 +68,8 @@ export default function TaskForm() {
     const e = validateTask(f);
     setErrors(e);
     if (Object.keys(e).length) return toast('Zkontrolujte formulář', 'error');
-    const nid = await saveTask({ ...f, id, title: f.title.trim() });
+    const areaId = f.areaId === undefined ? await ensureAreaPath(['Dům']) : f.areaId;
+    const nid = await saveTask({ ...f, id, title: f.title.trim(), areaId, areaAuto: false });
     toast('Uloženo');
     nav(`/udrzba/${nid}`, { replace: true });
   };
@@ -70,15 +86,23 @@ export default function TaskForm() {
           <Field label="Popis"><TextArea value={f.description ?? ''} onChange={(e) => set('description', e.target.value)} /></Field>
         </div>
       </Section>
-      <Section title="Zařízení a umístění">
-        <div className="card-pad grid sm:grid-cols-2 gap-3">
+      <Section title="Oblast, zařízení a umístění">
+        <div className="card-pad grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label="Zařízení (položka inventáře)">
             <Select value={f.itemId ?? ''} onChange={(v) => set('itemId', v || null)}>
               <option value="">— Žádné / oblast domu —</option>
               {[...items].sort((a, b) => a.name.localeCompare(b.name, 'cs')).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
             </Select>
           </Field>
-          <Field label="Oblast" hint="Pokud úkol není vázán na zařízení"><TextInput value={f.area ?? ''} onChange={(e) => set('area', e.target.value)} placeholder="např. Zahrada, Střecha" /></Field>
+          <Field label="Oblast údržby" hint="Dům, Zahrada, Wellness… – upravíte v Údržbě ikonou složek">
+            <Select value={f.areaId ?? ''} onChange={(v) => { setAreaTouched(true); set('areaId', v || null); }}>
+              <option value="">— Bez oblasti —</option>
+              {areaTree(areas).flatMap(({ area, children }) => [
+                <option key={area.id} value={area.id}>{area.name}</option>,
+                ...children.map((c) => <option key={c.id} value={c.id}>   › {c.name}</option>),
+              ])}
+            </Select>
+          </Field>
           <Field label="Místnost / umístění">
             <Select value={f.roomId ?? ''} onChange={(v) => set('roomId', v || null)}>
               <option value="">—</option>

@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type {
-  Activity, BuyerList, Category, Contact, DocumentRecord, Item, MaintenanceTask, Room,
+  Activity, BuyerList, Category, MaintenanceArea, Contact, DocumentRecord, Item, MaintenanceTask, Room,
   ServiceRecord, Setting, StoredFile, TaskLog, Valuation,
 } from './types';
 
@@ -11,11 +11,11 @@ import type {
 export const DB_NAME = 'domacnost-db';
 
 /** Aktuální verze schématu – musí odpovídat poslední db.version() níže. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const TABLES = [
   'rooms', 'categories', 'items', 'valuations', 'tasks', 'taskLogs',
-  'services', 'contacts', 'documents', 'files', 'activity', 'settings', 'buyerLists',
+  'services', 'contacts', 'documents', 'files', 'activity', 'settings', 'buyerLists', 'areas',
 ] as const;
 export type TableName = (typeof TABLES)[number];
 
@@ -33,6 +33,7 @@ export class DomacnostDB extends Dexie {
   activity!: Table<Activity, string>;
   settings!: Table<Setting, string>;
   buyerLists!: Table<BuyerList, string>;
+  areas!: Table<MaintenanceArea, string>;
 
   constructor(name = DB_NAME) {
     super(name);
@@ -57,6 +58,13 @@ export class DomacnostDB extends Dexie {
     // ── Verze 2: soupisy vybavení pro kupce ─────────────────
     // Jen přidává novou tabulku, stávající data se nemění.
     this.version(2).stores({ buyerLists: 'id, archived, updatedAt' });
+
+    // ── Verze 3: oblasti údržby (Dům, Zahrada, Wellness…) ────
+    // Přidává tabulku a index; úkoly se nemění (zařazení probíhá až po spuštění, jen u nezařazených).
+    this.version(3).stores({
+      areas: 'id, parentId, archived, order',
+      tasks: 'id, itemId, roomId, categoryId, areaId, nextDue, status, archived, assignee',
+    });
 
     // ── Budoucí migrace ─────────────────────────────────────
     // Nová verze se přidává VŽDY jako další volání this.version(n+1)

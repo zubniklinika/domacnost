@@ -24,9 +24,9 @@ async function makeExport(tamper = false) {
     serviceRecords: [{ id: 's1', assetId: 'a1', date: '2025-10-10', description: 'Pravidelný servis a kontrola chladiva', cost: 3500, supplierId: 'sup1', nextServiceDate: '2026-10-10' }],
     suppliers: [{ id: 'sup1', name: 'Klima servis s.r.o.', phone: '+420 600 000 000' }],
     contracts: [],
-    areas: [],
+    areas: [{ id: 'ar1', name: 'Dům', parentId: null, model: null, warrantyUntil: null, note: null, assetId: null, color: '#5856d6', icon: 'home' }, { id: 'ar2', name: 'Topení', parentId: 'ar1', model: null, warrantyUntil: null, note: null, assetId: null, color: '#ff3b30', icon: 'flame' }],
     tasks: [
-      { id: 't1', title: 'Servis tepelného čerpadla', description: null, area: 'TECHNOLOGY', areaId: null, assetId: 'a1', assignee: null, dueDate: '2026-10-10', priority: 'HIGH', status: 'OPEN', recurrence: 'YEARLY', recurrenceStep: 1, estimatedCost: 3500, supplierId: 'sup1', fixedDates: [], seasonFrom: null, seasonTo: null, routine: false, checklists: [], lastDone: '2025-10-10', note: null, completions: [{ id: 'c1', date: '2025-10-10', cost: 3500, note: null, doneBy: 'Petr' }] },
+      { id: 't1', title: 'Servis tepelného čerpadla', description: null, area: 'TECHNOLOGY', areaId: 'ar2', assetId: 'a1', assignee: null, dueDate: '2026-10-10', priority: 'HIGH', status: 'OPEN', recurrence: 'YEARLY', recurrenceStep: 1, estimatedCost: 3500, supplierId: 'sup1', fixedDates: [], seasonFrom: null, seasonTo: null, routine: false, checklists: [], lastDone: '2025-10-10', note: null, completions: [{ id: 'c1', date: '2025-10-10', cost: 3500, note: null, doneBy: 'Petr' }] },
       { id: 't2', title: 'Vyčistit filtr pračky', description: null, area: 'HOUSE', areaId: null, assetId: 'a2', assignee: null, dueDate: null, priority: 'NORMAL', status: 'OPEN', recurrence: 'MONTHLY', recurrenceStep: 3, estimatedCost: null, supplierId: null, fixedDates: [], seasonFrom: null, seasonTo: null, routine: true, checklists: [], lastDone: null, note: null, completions: [] },
     ],
     files: [{ id: 'file1', name: 'cerpadlo.png', mime: 'image/png', size: photo.length, sha256: sha, kind: 'PHOTO', assetId: 'a1', serviceRecordId: null, date: '2025-10-10' }],
@@ -86,6 +86,13 @@ describe('import z RODINY', () => {
     expect(vals.some((v) => v.type === 'replacement' && v.value === 280000)).toBe(true);
     const rooms = (await db.rooms.toArray()).map((x) => x.name);
     expect(rooms.filter((n) => n.startsWith('Koupelna')).length).toBeGreaterThanOrEqual(1);
+
+    const areas = new Map((await db.areas.toArray()).map((a) => [a.id, a]));
+    const tcTask = (await db.tasks.toArray()).find((t) => t.title === 'Servis tepelného čerpadla')!;
+    expect(areas.get(tcTask.areaId!)?.name).toBe('Topení');
+    expect(areas.get(areas.get(tcTask.areaId!)!.parentId!)?.name).toBe('Dům');
+    const filtr = (await db.tasks.toArray()).find((t) => t.title === 'Vyčistit filtr pračky')!;
+    expect(filtr.areaId).toBeTruthy(); // bez oblasti v RODINĚ → zařazeno automaticky
 
     const before = { items: await db.items.count(), tasks: await db.tasks.count(), files: await db.files.count(), vals: await db.valuations.count() };
     const pv2 = await previewRodina(p);

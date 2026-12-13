@@ -18,6 +18,7 @@ export default function Dashboard() {
   const items = useItems();
   const rooms = useRooms() ?? [];
   const roomMap = useMap(rooms);
+  const areaMap = useMap(useLiveQuery(() => db.areas.toArray()));
   const itemMap = useMap(useItems(true));
   const tasks = useLiveQuery(() => db.tasks.filter((t) => !t.archived && t.status === 'active').toArray()) ?? [];
   const services = useLiveQuery(() => db.services.filter((s) => !s.archived && !!s.nextServiceDate).toArray()) ?? [];
@@ -81,16 +82,16 @@ export default function Dashboard() {
         <div className="min-w-0">
           {b.overdue.length > 0 && (
             <Section title={<span className="text-ios-red inline-flex items-center gap-1"><AlertTriangle size={13} /> Údržba po termínu</span>}>
-              <List>{b.overdue.slice(0, 5).map((x) => <TaskRow key={x.id} task={x} items={itemMap} rooms={roomMap} onComplete={setCompleting} />)}</List>
+              <List>{b.overdue.slice(0, 5).map((x) => <TaskRow key={x.id} task={x} items={itemMap} rooms={roomMap} areas={areaMap} onComplete={setCompleting} />)}</List>
             </Section>
           )}
           <Section title="Dnes" action={<button className="btn-plain h-7 text-[13px]" onClick={() => nav('/udrzba')}>Vše</button>}>
-            {b.today.length ? <List>{b.today.map((x) => <TaskRow key={x.id} task={x} items={itemMap} rooms={roomMap} onComplete={setCompleting} />)}</List>
+            {b.today.length ? <List>{b.today.map((x) => <TaskRow key={x.id} task={x} items={itemMap} rooms={roomMap} areas={areaMap} onComplete={setCompleting} />)}</List>
               : <div className="card-pad text-[14px] text-ios-gray flex items-center gap-2"><Sparkles size={16} className="text-ios-green" /> Na dnes není nic naplánováno.</div>}
           </Section>
           {b.week.length > 0 && (
             <Section title="Tento týden">
-              <List>{b.week.slice(0, 6).map((x) => <TaskRow key={x.id} task={x} items={itemMap} rooms={roomMap} onComplete={setCompleting} />)}</List>
+              <List>{b.week.slice(0, 6).map((x) => <TaskRow key={x.id} task={x} items={itemMap} rooms={roomMap} areas={areaMap} onComplete={setCompleting} />)}</List>
             </Section>
           )}
           {upcomingService.length > 0 && (

@@ -91,7 +91,11 @@ export interface MaintenanceTask extends BaseRecord {
   title: string;
   description?: string;
   itemId?: ID | null; // zařízení
-  area?: string; // oblast domu (pokud není vázáno na zařízení)
+  area?: string; // starší textová oblast (zachováno pro kompatibilitu)
+  /** Oblast údržby (Dům › Tepelné čerpadlo, Wellness › Vířivka…). undefined = zatím nezařazeno. */
+  areaId?: ID | null;
+  /** Oblast přiřazena automaticky (lze přepsat importem z RODINY nebo ručně). */
+  areaAuto?: boolean;
   roomId?: ID | null;
   categoryId?: ID | null;
   frequency: Frequency;
@@ -183,7 +187,7 @@ export interface StoredFile {
   createdAt: string;
 }
 
-export type ActivityEntity = 'item' | 'room' | 'category' | 'task' | 'service' | 'document' | 'contact' | 'backup' | 'valuation' | 'buyer';
+export type ActivityEntity = 'item' | 'room' | 'category' | 'task' | 'service' | 'document' | 'contact' | 'backup' | 'valuation' | 'buyer' | 'area';
 
 export interface Activity {
   id: ID;
@@ -226,4 +230,13 @@ export interface BuyerList extends BaseRecord {
   scope: { itemIds: ID[]; roomIds: ID[]; categoryIds: ID[]; excludedIds?: ID[] };
   lines: BuyerLine[];
   snapshotAt: string;
+}
+
+/** Oblast údržby domácnosti (strom – oblast a podoblasti, jako v aplikaci RODINA). */
+export interface MaintenanceArea extends BaseRecord {
+  name: string;
+  parentId?: ID | null;
+  color: string;
+  icon: string;
+  order: number;
 }

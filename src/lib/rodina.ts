@@ -9,6 +9,8 @@ import type {
 } from '../db/types';
 import { sha256Hex } from './files';
 import { norm, nowIso, today, uid } from './format';
+import { ensureAreaPath, autoAssignAreas } from './areas';
+import { ICONS } from './icons';
 
 export const RODINA_FORMAT = 'rodina-domacnost-export';
 
@@ -26,7 +28,7 @@ interface RFloor { id: string; name: string; level: number }
 interface RService { id: string; assetId: string; date: string | null; description: string; cost: number | null; supplierId: string | null; nextServiceDate: string | null }
 interface RSupplier { id: string; name: string; trade?: string | null; contactPerson?: string | null; phone?: string | null; email?: string | null; web?: string | null; ico?: string | null; rating?: number | null; note?: string | null }
 interface RContract { id: string; name: string; supplierId: string | null; assetId: string | null; startDate: string | null; endDate: string | null; price: number | null; frequency: string | null; note: string | null }
-interface RArea { id: string; name: string; parentId: string | null; model: string | null; warrantyUntil: string | null; note: string | null; assetId: string | null; color?: string; sortOrder?: number }
+interface RArea { id: string; name: string; parentId: string | null; model: string | null; warrantyUntil: string | null; note: string | null; assetId: string | null; color?: string; icon?: string | null; sortOrder?: number }
 interface RCompletion { id: string; date: string | null; cost: number | null; note: string | null; doneBy: string | null }
 interface RTask {
   id: string; title: string; description: string | null; area: string; areaId: string | null; assetId: string | null; assignee: string | null;
@@ -201,7 +203,7 @@ export async function importRodina(p: ParsedRodina, opt: ImportOptions): Promise
   const fileSha = new Map<string, string>();
   if (opt.includeFiles) for (const [id, b] of p.blobs) fileSha.set(id, await sha256Hex(b));
 
-  await db.transaction('rw', [db.rooms, db.categories, db.items, db.valuations, db.tasks, db.taskLogs, db.services, db.contacts, db.documents, db.files, db.activity, db.settings], async () => {
+  await db.transaction('rw', [db.areas, db.rooms, db.categories, db.items, db.valuations, db.tasks, db.taskLogs, db.services, db.contacts, db.documents, db.files, db.activity, db.settings], async () => {
     const map: ImportMap = ((await db.settings.get('rodinaImportMap'))?.value as ImportMap) ?? {};
     const mapped = (rid?: string | null) => (rid ? map[rid] : undefined);
 
@@ -350,10 +352,32 @@ export async function importRodina(p: ParsedRodina, opt: ImportOptions): Promise
     };
     if (opt.includeServices || opt.includeTasks) for (const s of d.suppliers) await contactFor(s.id);
 
+    // Oblasti údržby – stejný strom jako v RODINĚ (Dům › Tepelné čerpadlo, Wellness › Vířivka…)
+    const areaCache = await db.areas.toArray();
+    const rodinaArea = async (areaId: string | null): Promise<string | undefined> => {
+      if (!areaId || !areaById.get(areaId)) return undefined;
+      const chain: RArea[] = []; let cur = areaById.get(areaId); let g = 0;
+      while (cur && g++ < 10) { chain.unshift(cur); cur = cur.parentId ? areaById.get(cur.parentId) : undefined; }
+      const two = chain.length > 2 ? [chain[0], chain[chain.length - 1]] : chain; // DOMÁCNOST má 2 úrovně
+      let id: string | undefined;
+      for (let i = 0; i < two.length; i++) {
+        const a = two[i];
+        id = await ensureAreaPath(two.slice(0, i + 1).map((x) => x.name), areaCache, { color: a.color, icon: a.icon && ICONS[a.icon] ? a.icon : undefined });
+      }
+      return id;
+    };
+    if (opt.includeTasks) for (const a of d.areas) await rodinaArea(a.id);
+
     // Úkoly údržby
     if (opt.includeTasks) {
       for (const t of d.tasks) {
-        if (map[t.id]) { res.skipped++; continue; }
+        if (map[t.id]) {
+          // dříve importovaný úkol: doplnit oblast z RODINY, pokud ji uživatel ručně nenastavil
+          const ex = await db.tasks.get(map[t.id]);
+          const aid = await rodinaArea(t.areaId);
+          if (ex && aid && (ex.areaId === undefined || ex.areaAuto) && ex.areaId !== aid) await db.tasks.update(ex.id, { areaId: aid, areaAuto: false });
+          res.skipped++; continue;
+        }
         const itemId = mapped(t.assetId) ?? (await areaItem(t.areaId)) ?? null;
         const item = itemId ? await db.items.get(itemId) : undefined;
         const unmappedAsset = t.assetId && !mapped(t.assetId) ? d.assets.find((a) => a.id === t.assetId)?.name : undefined;
@@ -375,6 +399,7 @@ export async function importRodina(p: ParsedRodina, opt: ImportOptions): Promise
         const task: MaintenanceTask = {
           id: uid(), title: t.title, description: t.description ?? undefined, itemId,
           area: itemId ? undefined : (areaPath(t.areaId) || unmappedAsset || undefined),
+          areaId: (await rodinaArea(t.areaId)) ?? undefined, areaAuto: false,
           roomId: item?.roomId ?? null, categoryId: catName ? await getCategory(catName) : item?.categoryId ?? null,
           frequency, customInterval: rec.customInterval, customUnit: rec.customUnit,
           lastDone: t.lastDone ?? undefined, nextDue: t.status === 'DONE' && frequency === 'once' ? undefined : t.dueDate ?? undefined,
@@ -437,5 +462,6 @@ export async function importRodina(p: ParsedRodina, opt: ImportOptions): Promise
     await db.settings.put({ key: 'rodinaImportAt', value: ts });
     await db.activity.add({ id: uid(), at: ts, entity: 'item', text: `Import z RODINY: ${res.items} nových a ${res.merged} sloučených položek, ${res.tasks} úkolů, ${res.services} servisních záznamů, ${res.files} souborů` });
   });
+  await autoAssignAreas();
   return res;
 }

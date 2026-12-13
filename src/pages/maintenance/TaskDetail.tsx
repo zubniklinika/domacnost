@@ -10,6 +10,7 @@ import { roomPath, useMap, useRooms, useCategories } from '../../lib/hooks';
 import { FREQUENCY_LABELS, TASK_STATUS_LABELS, UNIT_LABELS } from '../../lib/labels';
 import { deleteTaskLog, hardDeleteTask, saveTask, setArchived } from '../../lib/repo';
 import { dueBucket } from '../../lib/schedule';
+import { areaPath } from '../../lib/areas';
 import { CompleteTaskSheet } from './CompleteTaskSheet';
 
 export const BUCKET_COLORS = { overdue: '#ff3b30', today: '#ff9500', week: '#007aff', month: '#5856d6', later: '#8e8e93', nodate: '#8e8e93', done: '#34c759', paused: '#8e8e93' };
@@ -24,6 +25,7 @@ export default function TaskDetail() {
   const logPhotos = useLiveQuery(() => db.documents.where('taskId').equals(id).filter((d) => !!d.taskLogId && !d.archived).toArray(), [id]) ?? [];
   const rooms = useRooms(); const roomMap = useMap(rooms);
   const catMap = useMap(useCategories());
+  const areaMap = useMap(useLiveQuery(() => db.areas.toArray()));
   const [completing, setCompleting] = useState(false);
 
   if (task === undefined) return <Page><PageHeader title="" back="/udrzba" /></Page>;
@@ -49,7 +51,8 @@ export default function TaskDetail() {
 
       <Section title="Detail">
         <List>
-          <KeyVal label="Zařízení" value={item ? <button className="text-ios-blue" onClick={() => nav(`/inventar/${item.id}`)}>{item.name}</button> : task.area} />
+          <KeyVal label="Zařízení" value={item ? <button className="text-ios-blue" onClick={() => nav(`/inventar/${item.id}`)}>{item.name}</button> : null} />
+          <KeyVal label="Oblast" value={areaPath(task.areaId, areaMap) || task.area} />
           <KeyVal label="Místnost" value={roomPath(task.roomId, roomMap)} />
           <KeyVal label="Kategorie" value={task.categoryId ? catMap.get(task.categoryId)?.name : null} />
           <KeyVal label="Frekvence" value={freq} />

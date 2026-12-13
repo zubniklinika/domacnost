@@ -1,3 +1,4 @@
+import { initAreas } from '../lib/areas';
 import { db } from './db';
 import type { Category, Frequency, IntervalUnit, Item, MaintenanceTask, Room } from './types';
 import { nowIso, uid } from '../lib/format';
@@ -135,7 +136,7 @@ const SEED_TASKS: SeedTask[] = [
 /** Předvyplní výchozí zařízení a plán údržby. Lze spustit opakovaně – duplicity se přeskočí. */
 export async function seedHouseDevices(): Promise<{ items: number; tasks: number }> {
   await ensureBaseStructure();
-  return db.transaction('rw', [db.rooms, db.categories, db.items, db.tasks, db.activity, db.settings], async () => {
+  const r = await db.transaction('rw', [db.rooms, db.categories, db.items, db.tasks, db.activity, db.settings], async () => {
     const rooms = await db.rooms.toArray();
     const cats = await db.categories.toArray();
     const existing = await db.items.toArray();
@@ -174,4 +175,6 @@ export async function seedHouseDevices(): Promise<{ items: number; tasks: number
     await db.settings.put({ key: 'houseSeeded', value: ts });
     return { items: itemsAdded, tasks: tasksAdded };
   });
+  await initAreas();
+  return r;
 }

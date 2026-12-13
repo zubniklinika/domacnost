@@ -3,11 +3,13 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
 import { ensureBaseStructure } from './db/seed';
+import { initAreas } from './lib/areas';
 import { requestPersistence } from './lib/storage';
 
 async function boot() {
   try {
     await ensureBaseStructure();
+    await initAreas();
   } catch (e) {
     console.error('Inicializace databáze selhala', e);
   }

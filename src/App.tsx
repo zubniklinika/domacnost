@@ -12,6 +12,7 @@ import Categories from './pages/Categories';
 import Maintenance from './pages/maintenance/Maintenance';
 import TaskDetail from './pages/maintenance/TaskDetail';
 import TaskForm from './pages/maintenance/TaskForm';
+import Areas from './pages/maintenance/Areas';
 import Services from './pages/service/Services';
 import ServiceDetail from './pages/service/ServiceDetail';
 import ServiceForm from './pages/service/ServiceForm';
@@ -44,6 +45,7 @@ export default function App() {
               <Route path="kategorie" element={<Categories />} />
               <Route path="udrzba" element={<Maintenance />} />
               <Route path="udrzba/novy" element={<TaskForm />} />
+              <Route path="udrzba/oblasti" element={<Areas />} />
               <Route path="udrzba/:id" element={<TaskDetail />} />
               <Route path="udrzba/:id/upravit" element={<TaskForm />} />
               <Route path="servis" element={<Services />} />
