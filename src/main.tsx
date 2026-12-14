@@ -5,6 +5,7 @@ import './index.css';
 import { ensureBaseStructure } from './db/seed';
 import { initAreas } from './lib/areas';
 import { requestPersistence } from './lib/storage';
+import { startAutoSync } from './lib/sync';
 
 async function boot() {
   try {
@@ -15,6 +16,7 @@ async function boot() {
   }
   // Požádat o trvalé úložiště (iOS/Safari i Chromium) – omezí riziko automatického smazání dat.
   requestPersistence();
+  startAutoSync();
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
       <App />

@@ -1,4 +1,8 @@
 import { BarChart3, Boxes, ClipboardList, Ellipsis, FileText, House, Search, Settings, Wrench, Archive, Tags, Building2, QrCode, HandCoins } from 'lucide-react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { Loader2 } from 'lucide-react';
+import { engine, syncUi } from '../lib/sync';
+import { useSyncUi } from '../pages/SyncSettings';
 import { useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { cx, Sheet } from './ui';
@@ -57,7 +61,7 @@ export function Layout() {
         <nav className="space-y-0.5">
           {SECONDARY.map((n) => <SideLink key={n.to} {...n} />)}
         </nav>
-        <div className="mt-auto px-3 text-[11px] text-ios-gray2">Data jsou uložena pouze v tomto zařízení.</div>
+        <SyncFooter />
       </aside>
 
       <main className="flex-1 min-w-0 pt-safe">
@@ -111,5 +115,20 @@ export function Fab({ onClick, children }: { onClick: () => void; children: Reac
     <button onClick={onClick} className="md:hidden no-print fixed right-4 bottom-[calc(68px+env(safe-area-inset-bottom))] z-30 w-14 h-14 rounded-full bg-ios-blue text-white shadow-sheet flex items-center justify-center active:scale-95 transition">
       {children}
     </button>
+  );
+}
+
+/** Stav synchronizace v patičce postranního panelu. */
+function SyncFooter() {
+  useSyncUi();
+  const meta = useLiveQuery(async () => Object.fromEntries((await engine.sdb.meta.toArray()).map((m) => [m.key, m.value]))) as Record<string, unknown> | undefined;
+  const on = !!meta?.token && meta?.mode !== 'new';
+  if (!on) return <div className="mt-auto px-3 text-[11px] text-ios-gray2">Data jsou uložena pouze v tomto zařízení.</div>;
+  const err = syncUi.error ?? (meta?.lastError as string | null);
+  return (
+    <NavLink to="/nastaveni" className="mt-auto px-3 text-[11px] text-ios-gray2 flex items-center gap-1.5">
+      {syncUi.busy ? <Loader2 size={12} className="animate-spin shrink-0" /> : <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${err ? 'bg-ios-orange' : 'bg-ios-green'}`} />}
+      <span className="truncate">{syncUi.busy ? 'Synchronizuji…' : err ? 'Synchronizace čeká' : 'Synchronizováno přes RODINU'}</span>
+    </NavLink>
   );
 }
