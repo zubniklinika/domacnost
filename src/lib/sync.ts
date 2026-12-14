@@ -92,23 +92,29 @@ export class SyncEngine {
     return r;
   }
 
-  /** Výměna párovacího kódu za klíč zařízení. */
-  async pair(server: string, code: string, deviceName: string) {
+  /**
+   * Přihlášení účtem RODINY. Heslo se neukládá – RODINA vrátí vlastní klíč zařízení.
+   * Má-li účet dvoufázové ověření, vrátí { need2fa: true } a volá se znovu s kódem.
+   */
+  async login(server: string, email: string, password: string, code: string | undefined, deviceName: string): Promise<{ ok: true } | { need2fa: true }> {
     await this.setMeta('server', server.trim().replace(/\/$/, '') || DEFAULT_SERVER);
-    const r = await this.api('pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, deviceName }) }, false);
-    const j = (await r.json()) as { token: string; user: string };
+    const r = await this.api('login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), password, code: code?.trim() || undefined, deviceName }) }, false);
+    const j = (await r.json()) as { token?: string; user?: string; need2fa?: boolean };
+    if (!j.token) return { need2fa: true };
     await this.sdb.transaction('rw', this.sdb.state, this.sdb.meta, this.sdb.pending, async () => {
       await this.sdb.state.clear(); await this.sdb.pending.clear();
       await this.setMeta('token', j.token); await this.setMeta('user', j.user); await this.setMeta('device', deviceName);
-      await this.setMeta('lastSeq', 0); await this.setMeta('mode', 'new');
+      await this.setMeta('lastSeq', 0); await this.setMeta('mode', 'new'); await this.setMeta('revoked', null);
     });
-    return j;
+    return { ok: true };
   }
 
   async status(): Promise<Status> { return (await this.api('status')).json(); }
 
   /** Odpojí zařízení (data v zařízení zůstanou). */
   async unpair() {
+    // klíč zneplatnit i v RODINĚ (když to nejde, např. offline, zůstane zařízení v RODINĚ v seznamu k ručnímu odpojení)
+    if ((await this.paired()) && !(await this.getMeta<boolean>('revoked'))) await this.api('logout', { method: 'POST' }).catch(() => {});
     await this.sdb.transaction('rw', this.sdb.state, this.sdb.meta, this.sdb.pending, async () => {
       const server = await this.getMeta<string>('server');
       await this.sdb.state.clear(); await this.sdb.meta.clear(); await this.sdb.pending.clear();

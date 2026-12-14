@@ -29,9 +29,12 @@ export function SyncSettings() {
   const { toast, confirm } = useUI();
   useSyncUi();
   const meta = useLiveQuery(async () => Object.fromEntries((await engine.sdb.meta.toArray()).map((m) => [m.key, m.value]))) as Record<string, unknown> | undefined;
-  const localCount = useLiveQuery(async () => (await db.items.count()) + (await db.tasks.count())) ?? 0;
+  const localCount = useLiveQuery(async () => (await db.items.count()) + (await db.tasks.count()) + (await db.documents.count()) + (await db.services.count())) ?? 0;
   const [server, setServer] = useState(DEFAULT_SERVER);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
+  const [need2fa, setNeed2fa] = useState(false);
   const [name, setName] = useState(defaultDeviceName());
   const [busy, setBusy] = useState<string | null>(null);
   const [choice, setChoice] = useState<Status | null>(null);
@@ -43,14 +46,18 @@ export function SyncSettings() {
   useEffect(() => { if (meta?.server) setServer(String(meta.server)); }, [meta?.server]);
   useEffect(() => { if (paired && mode === 'ready') engine.status().then(setStatus).catch(() => {}); }, [paired, mode, meta?.lastSyncAt]);
 
-  const pair = async () => {
-    if (code.replace(/[^a-z0-9]/gi, '').length < 8) return toast('Zadejte 8místný kód z RODINY', 'error');
-    setBusy('Připojuji…');
+  const login = async () => {
+    if (!email.trim() || !password) return toast('Zadejte e-mail a heslo z RODINY', 'error');
+    if (need2fa && code.trim().length < 6) return toast('Zadejte ověřovací kód', 'error');
+    setBusy('Přihlašuji…');
     try {
-      await engine.pair(server, code, name.trim() || defaultDeviceName());
+      const r = await engine.login(server, email, password, need2fa ? code : undefined, name.trim() || defaultDeviceName());
+      if ('need2fa' in r) { setNeed2fa(true); return; }
+      setPassword(''); setCode(''); setNeed2fa(false);
       const st = await engine.status();
-      setCode('');
+      // RODINA prázdná → nahrát; tady prázdno → stáhnout; data na obou místech → zeptat se
       if (st.records === 0) await start('upload');
+      else if (localCount === 0) await start('replace');
       else setChoice(st);
     } catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(null); }
   };
@@ -78,29 +85,29 @@ export function SyncSettings() {
         <div className="flex items-start gap-3">
           <Link2 size={20} className="text-ios-blue mt-0.5 shrink-0" />
           <div className="text-[14px] text-ios-label/80 min-w-0">
-            Data se mohou automaticky synchronizovat mezi iPadem a iPhonem přes vaši aplikaci <b>RODINA</b>. Jsou tam uložená šifrovaně a oddělená od dat RODINY.
-            <ol className="list-decimal pl-5 mt-2 space-y-0.5 text-ios-gray">
-              <li>V RODINĚ otevřete Inventář → ikona synchronizace → <i>Připojit zařízení</i>.</li>
-              <li>Opište kód sem. Každé zařízení se připojuje zvlášť.</li>
-            </ol>
+            Přihlaste se stejným e-mailem a heslem jako do aplikace <b>RODINA</b>. Data se pak sama synchronizují mezi iPadem a iPhonem. V RODINĚ jsou uložená šifrovaně a heslo se v tomto zařízení neukládá.
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Párovací kód"><TextInput value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="XXXX-XXXX" autoCapitalize="characters" autoComplete="off" className="font-mono tracking-widest" /></Field>
-          <Field label="Název zařízení"><TextInput value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="E-mail"><TextInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" autoCapitalize="none" inputMode="email" /></Field>
+          <Field label="Heslo"><TextInput type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" onKeyDown={(e) => { if (e.key === 'Enter') login(); }} /></Field>
+          {need2fa && <Field label="Ověřovací kód z aplikace"><TextInput value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" autoFocus /></Field>}
         </div>
-        {advanced
-          ? <Field label="Adresa RODINY"><TextInput value={server} onChange={(e) => setServer(e.target.value)} inputMode="url" /></Field>
-          : <button className="text-[13px] text-ios-blue" onClick={() => setAdvanced(true)}>Jiná adresa RODINY…</button>}
-        <button className="btn-primary" disabled={!!busy} onClick={pair}>{busy ? <><Loader2 size={17} className="animate-spin" /> {busy}</> : <><Link2 size={17} /> Připojit</>}</button>
+        {advanced ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Název zařízení"><TextInput value={name} onChange={(e) => setName(e.target.value)} /></Field>
+            <Field label="Adresa RODINY"><TextInput value={server} onChange={(e) => setServer(e.target.value)} inputMode="url" /></Field>
+          </div>
+        ) : <button className="text-[13px] text-ios-blue" onClick={() => setAdvanced(true)}>Další možnosti…</button>}
+        <button className="btn-primary" disabled={!!busy} onClick={login}>{busy ? <><Loader2 size={17} className="animate-spin" /> {busy}</> : <><Link2 size={17} /> Přihlásit se účtem RODINY</>}</button>
 
-        <Sheet open={!!choice} onClose={() => setChoice(null)} title="V RODINĚ už data jsou">
+        <Sheet open={!!choice} onClose={() => setChoice(null)} title="Data jsou na obou místech">
           {choice && (
             <div className="space-y-3 text-[14px]">
-              <p>V RODINĚ je {choice.records} záznamů a {choice.files} souborů ({fmtBytes(choice.filesSize)}) z jiného zařízení. V tomto zařízení je {localCount} položek a úkolů.</p>
+              <p>V RODINĚ je {choice.records} záznamů a {choice.files} souborů ({fmtBytes(choice.filesSize)}) z jiného zařízení. V tomto zařízení jsou také vlastní data ({localCount} položek, úkolů a dokumentů).</p>
               <button className="w-full text-left card-pad border-2 border-ios-blue/40" onClick={() => start('replace')}>
-                <div className="font-semibold">Stáhnout data z RODINY {localCount === 0 ? '(doporučeno)' : ''}</div>
-                <div className="text-ios-gray text-[13px]">Data v tomto zařízení se nahradí daty z RODINY. Vhodné pro druhé zařízení{localCount > 0 ? ' – data v tomto zařízení si předem zazálohujte' : ''}.</div>
+                <div className="font-semibold">Stáhnout data z RODINY</div>
+                <div className="text-ios-gray text-[13px]">Data v tomto zařízení se nahradí daty z RODINY. Data v tomto zařízení si předem zazálohujte.</div>
               </button>
               <button className="w-full text-left card-pad" onClick={() => start('merge')}>
                 <div className="font-semibold">Sloučit s daty v tomto zařízení</div>
@@ -122,7 +129,7 @@ export function SyncSettings() {
           : error ? <CloudOff size={20} className="text-ios-orange mt-0.5 shrink-0" />
           : <CheckCircle2 size={20} className="text-ios-green mt-0.5 shrink-0" />}
         <div className="min-w-0 text-[14px]">
-          <div className="font-semibold">{meta?.revoked ? 'Zařízení bylo v RODINĚ odpojeno' : syncUi.busy ? (syncUi.text || 'Synchronizuji…') : 'Synchronizace zapnutá'}</div>
+          <div className="font-semibold">{meta?.revoked ? 'Zařízení bylo v RODINĚ odpojeno – přihlaste se znovu' : syncUi.busy ? (syncUi.text || 'Synchronizuji…') : 'Synchronizace zapnutá'}</div>
           <div className="text-ios-gray break-words">
             {String(meta?.device ?? '')} · {String(meta?.user ?? '')} · poslední synchronizace {ago(meta?.lastSyncAt as string)}
           </div>
@@ -131,10 +138,12 @@ export function SyncSettings() {
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
-        <button className="btn-primary" disabled={syncUi.busy || !!meta?.revoked} onClick={async () => { const r = await syncNow(); if (r) toast(`Hotovo · odesláno ${r.pushed}, staženo ${r.pulled}`); else if (syncUi.error) toast(syncUi.error, 'error'); }}>
+        {!meta?.revoked && <button className="btn-primary" disabled={syncUi.busy} onClick={async () => { const r = await syncNow(); if (r) toast(`Hotovo · odesláno ${r.pushed}, staženo ${r.pulled}`); else if (syncUi.error) toast(syncUi.error, 'error'); }}>
           <RefreshCw size={17} /> Synchronizovat teď
-        </button>
-        <button className="btn-secondary" onClick={unpair}><Unlink size={17} /> Odpojit</button>
+        </button>}
+        {meta?.revoked
+          ? <button className="btn-primary" onClick={async () => { await engine.unpair(); setStatus(null); }}><Link2 size={17} /> Přihlásit znovu</button>
+          : <button className="btn-secondary" onClick={unpair}><Unlink size={17} /> Odpojit</button>}
       </div>
       <div className="text-[12px] text-ios-gray">Změny se odesílají automaticky pár sekund po úpravě, při otevření aplikace a každou minutu. Offline se data ukládají v zařízení a odešlou se po připojení.</div>
       {busy && <div className="text-[13px] text-ios-blue">{busy}</div>}

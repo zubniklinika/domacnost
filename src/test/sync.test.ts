@@ -13,22 +13,21 @@ function fakeServer() {
   let seq = 0;
   const recs = new Map<string, { t: string; id: string; d: unknown; del: boolean; ts: string; seq: number }>();
   const files = new Map<string, { parts: (Uint8Array | null)[]; size: number }>();
-  const codes = new Set(['ABCD2345', 'WXYZ6789']);
   const tokens = new Set<string>();
   const res = (body: unknown, status = 200) => new Response(body instanceof Uint8Array ? new Blob([body as BlobPart]) : JSON.stringify(body), { status });
   const fetchFn = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input));
     const path = url.pathname.replace('/api/domacnost-sync/', '');
-    if (path === 'pair') {
+    if (path === 'login') {
       const b = JSON.parse(String(init!.body));
-      const code = b.code.replace(/[^A-Z0-9]/g, '');
-      if (!codes.delete(code)) return res({ error: 'Kód neplatí.' }, 400);
+      if (b.email !== 'petr@rodina.cz' || b.password !== 'Heslo123456!') return res({ error: 'Nesprávný e-mail nebo heslo.' }, 401);
       const token = `hs_${Math.random().toString(36).slice(2)}xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`;
       tokens.add(token);
       return res({ token, user: 'Petr' });
     }
     const auth = (init?.headers as Record<string, string>)?.Authorization?.slice(7);
     if (!auth || !tokens.has(auth)) return res({ error: 'Odpojeno' }, 401);
+    if (path === 'logout') { tokens.delete(auth); return res({ ok: true }); }
     if (path === 'status') return res({ records: [...recs.values()].filter((r) => !r.del).length, lastSeq: seq, device: 'x', user: 'Petr', files: files.size, filesSize: 0 });
     if (path === 'changes') {
       const since = Number(url.searchParams.get('since')), limit = Number(url.searchParams.get('limit'));
@@ -67,20 +66,21 @@ function fakeServer() {
 }
 
 let n = 0;
-async function device(server: ReturnType<typeof fakeServer>, code: string) {
+async function device(server: ReturnType<typeof fakeServer>) {
   n++;
   const db = new DomacnostDB(`dev-${n}`);
   const sdb = new SyncDB(`dev-${n}-sync`);
   await db.open(); await sdb.open();
   const e = new SyncEngine(db, sdb, server.fetchFn);
-  await e.pair('http://rodina.test', code, `zařízení ${n}`);
+  expect(await e.login('http://rodina.test', 'petr@rodina.cz', 'Heslo123456!', undefined, `zařízení ${n}`)).toEqual({ ok: true });
+  expect(JSON.stringify(await sdb.meta.toArray())).not.toContain('Heslo123456!');
   return { db, e };
 }
 
 describe('synchronizace přes RODINU', () => {
   it('iPad nahraje data, iPhone je stáhne a změny putují oběma směry', async () => {
     const s = fakeServer();
-    const ipad = await device(s, 'ABCD-2345');
+    const ipad = await device(s);
     await ipad.db.items.bulkAdd([item('i1', { name: 'Sauna' }), item('i2', { name: 'Vířivka' })]);
     await ipad.db.settings.put({ key: 'lastBackupAt', value: 'jen iPad' });
     await ipad.db.settings.put({ key: 'areasSeeded', value: '1' });
@@ -92,7 +92,7 @@ describe('synchronizace přes RODINU', () => {
     expect(s.files.get('f1')!.parts.length).toBe(3);
     expect(s.recs.has('settings:lastBackupAt')).toBe(false); // nastavení jen pro zařízení
 
-    const iphone = await device(s, 'WXYZ6789');
+    const iphone = await device(s);
     await iphone.db.items.add(item('default', { name: 'výchozí z iPhonu' }));
     await iphone.e.replaceLocal();
     expect((await iphone.db.items.toArray()).map((i) => i.name).sort()).toEqual(['Sauna', 'Vířivka']);
@@ -117,10 +117,10 @@ describe('synchronizace přes RODINU', () => {
 
   it('neodeslaná místní změna se nepřepíše starší verzí ze serveru', async () => {
     const s = fakeServer();
-    const a = await device(s, 'ABCD2345');
+    const a = await device(s);
     await a.db.items.add(item('x', { name: 'A1' }));
     await a.e.setMeta('mode', 'ready'); await a.e.sync();
-    const b = await device(s, 'WXYZ6789');
+    const b = await device(s);
     await b.e.replaceLocal();
     await a.db.items.update('x', { name: 'A2' }); await a.e.sync();
     await b.db.items.update('x', { name: 'B-novější' }); // b ještě nestáhl A2
@@ -132,7 +132,7 @@ describe('synchronizace přes RODINU', () => {
 
   it('odpojené zařízení hlásí chybu a data zůstanou', async () => {
     const s = fakeServer();
-    const a = await device(s, 'ABCD2345');
+    const a = await device(s);
     await a.db.items.add(item('y'));
     await a.e.setMeta('mode', 'ready');
     s.revokeAll();
@@ -141,11 +141,21 @@ describe('synchronizace přes RODINU', () => {
     expect(await a.db.items.get('y')).toBeTruthy();
   });
 
-  it('neplatný kód', async () => {
+  it('odhlášení zneplatní klíč i v RODINĚ', async () => {
+    const s = fakeServer();
+    const a = await device(s);
+    const token = await a.e.getMeta<string>('token');
+    await a.e.unpair();
+    expect(await a.e.paired()).toBe(false);
+    const r = await s.fetchFn('http://rodina.test/api/domacnost-sync/status', { headers: { Authorization: `Bearer ${token}` } });
+    expect(r.status).toBe(401);
+  });
+
+  it('chybné heslo', async () => {
     const s = fakeServer();
     const db = new DomacnostDB('dev-bad'); const sdb = new SyncDB('dev-bad-sync');
     const e = new SyncEngine(db, sdb, s.fetchFn);
-    await expect(e.pair('http://rodina.test', 'ZZZZZZZZ', 'x')).rejects.toThrow('Kód neplatí.');
+    await expect(e.login('http://rodina.test', 'petr@rodina.cz', 'spatne', undefined, 'x')).rejects.toThrow('Nesprávný e-mail nebo heslo.');
     expect(await e.paired()).toBe(false);
   });
 });
