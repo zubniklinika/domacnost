@@ -24,7 +24,7 @@ const TABLE_LABELS: Record<string, string> = {
 export default function Settings() {
   const { toast, confirm } = useUI();
   const lastBackup = useSetting<string>('lastBackupAt');
-  const syncOn = !!useLQ(async () => (await engine.sdb.meta.get('token'))?.value);
+  const syncOn = !!useLQ(async () => (await engine.sdb.meta.get('account'))?.value);
   const [storage, setStorage] = useState<StorageInfo | null>(null);
   const [issues, setIssues] = useState<IntegrityIssue[] | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
@@ -86,7 +86,7 @@ export default function Settings() {
       message: <>
         <p>Všechna současná data v tomto zařízení budou <b>nahrazena</b> obsahem zálohy ze dne {new Date(parsed.manifest.createdAt).toLocaleString('cs-CZ')}.</p>
         <p>Doporučujeme nejprve vytvořit zálohu současného stavu.</p>
-        {syncOn && <p className="text-ios-orange">Synchronizace je zapnutá: obnovená data se přenesou i do RODINY a ostatních připojených zařízení.</p>}
+        {syncOn && <p className="text-ios-orange">Synchronizace je zapnutá: obnovená data se přenesou i do ostatních propojených zařízení.</p>}
         {bad > 0 && <p className="text-ios-red">Pozor: {bad} souborů neprošlo kontrolou integrity.</p>}
       </>,
       confirmLabel: 'Obnovit zálohu', danger: true, requireText: 'OBNOVIT',
@@ -106,7 +106,7 @@ export default function Settings() {
     <Page className="max-w-3xl">
       <PageHeader title="Nastavení a zálohy" />
 
-      <Section title="Synchronizace přes RODINU">
+      <Section title="Synchronizace iPad ↔ iPhone">
         <SyncSettings />
       </Section>
 
@@ -189,13 +189,13 @@ export default function Settings() {
           <KeyVal label="Databáze" value={<span className="font-mono text-[13px]">{DB_NAME}</span>} />
           <KeyVal label="Ukládání" value="Lokálně v zařízení (IndexedDB), offline" />
         </List>
-        <div className="flex gap-2 items-start text-[12px] text-ios-gray px-4 mt-2"><Info size={14} className="mt-0.5 shrink-0" /> Samostatná aplikace s vlastní databází – nesdílí data s aplikací RODINA. Bez zapnuté synchronizace se žádná data neodesílají na server.</div>
+        <div className="flex gap-2 items-start text-[12px] text-ios-gray px-4 mt-2"><Info size={14} className="mt-0.5 shrink-0" /> Samostatná aplikace s vlastní databází – data RODINY nečte ani nemění. Bez zapnuté synchronizace se žádná data neodesílají na server.</div>
       </Section>
 
       <Section title="Smazání dat">
         <div className="card-pad">
           <button className="btn-danger" onClick={async () => {
-            if (await confirm({ title: 'Smazat všechna data v zařízení?', message: 'Nevratně se odstraní celý inventář, historie, dokumenty a fotografie v tomto zařízení. Před smazáním si vytvořte zálohu. Synchronizace se odpojí – data v RODINĚ a v ostatních zařízeních zůstanou.', danger: true, confirmLabel: 'Smazat vše', requireText: 'SMAZAT VŠE' })) {
+            if (await confirm({ title: 'Smazat všechna data v zařízení?', message: 'Nevratně se odstraní celý inventář, historie, dokumenty a fotografie v tomto zařízení. Před smazáním si vytvořte zálohu. Synchronizace se odpojí – data v ostatních zařízeních zůstanou.', danger: true, confirmLabel: 'Smazat vše', requireText: 'SMAZAT VŠE' })) {
               await engine.unpair(); await db.delete(); location.reload();
             }
           }}>Smazat všechna data</button>

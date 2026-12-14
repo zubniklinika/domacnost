@@ -1,24 +1,33 @@
-// Synchronizace DOMÁCNOSTI přes server RODINY (iPad ↔ iPhone).
+// Synchronizace DOMÁCNOSTI (iPad ↔ iPhone) přes šifrovanou synchronizační službu aplikace RODINA.
 //
-// Princip: u každého záznamu si pamatujeme otisk (hash) verze, kterou zná server. Při synchronizaci
-//  1) najdeme záznamy, jejichž otisk se liší (nové / změněné) nebo které zmizely (smazané), a odešleme je,
+// Používá stejný server (Supabase) i stejný kód rodiny jako RODINA, ale data DOMÁCNOSTI jsou na serveru
+// pod vlastními názvy tabulek („domacnost.…“), takže se s daty RODINY nikdy nepotkají. Vše se šifruje
+// v zařízení (AES-GCM) – server vidí jen nečitelný obsah.
+//
+// Princip: u každého záznamu si pamatujeme otisk verze, kterou zná server. Při synchronizaci
+//  1) odešleme nové, změněné a smazané záznamy (server odmítne starší verzi, než sám má – tu pak převezmeme),
 //  2) stáhneme změny ostatních zařízení od posledního pořadového čísla (seq) a uložíme je,
 //     kromě záznamů, které jsme mezitím sami změnili (ty odejdou při příští synchronizaci).
-// Při souběžné změně téhož záznamu vyhrává novější změna. Soubory se nahrávají po částech (max 3 MB).
-// Klíč zařízení a stav synchronizace jsou v samostatné databázi – nikdy se nedostanou do zálohy.
+// Obsah souborů se nahrává zvlášť, ještě před jejich záznamem.
+// Přihlášení a stav synchronizace jsou v samostatné databázi – nikdy se nedostanou do zálohy.
 import Dexie, { type Table } from 'dexie';
 import { db as mainDb, TABLES, type DomacnostDB, type TableName } from '../db/db';
 import type { StoredFile } from '../db/types';
+import { decryptBytes, decryptJson, deriveSyncKeys, encryptBytes, encryptJson, familyCodeCredentials, normalizeEmail, normalizeFamilyCode } from './syncCrypto';
 
-export const DEFAULT_SERVER = 'https://rodina-murex.vercel.app';
-const PART = 3 * 1024 * 1024;
-const BATCH_BYTES = 900 * 1024;
-const BATCH_COUNT = 400;
+/** Synchronizační služba aplikace RODINA (veřejná adresa a veřejný klíč – data chrání přihlášení a šifrování). */
+export const SYNC_URL = 'https://xwgooosamqwqtmfqszdp.supabase.co';
+export const SYNC_KEY = 'sb_publishable_bAsyb-QM-WTIKMTnupeYuw_96P23wrQ';
+/** Předpona tabulek DOMÁCNOSTI na serveru – RODINA tyto záznamy přeskakuje. */
+export const NS = 'domacnost.';
+const BLOB_NS = 'domacnost-';
+const PAGE = 500;
+const BATCH = 100;
 /** Nastavení, která patří jen tomuto zařízení. */
 const LOCAL_SETTINGS = new Set(['lastBackupAt', 'storagePersisted', 'deviceName']);
 export const isLocalSetting = (key: string) => LOCAL_SETTINGS.has(key) || key.startsWith('sync');
 
-interface SyncState { k: string; t: string; h: string }
+interface SyncState { k: string; t: string; h: string; ts?: string }
 interface SyncMeta { key: string; value: unknown }
 interface PendingFile { id: string; d: Record<string, unknown>; ts: string }
 
@@ -32,8 +41,10 @@ export class SyncDB extends Dexie {
   }
 }
 
-export interface Change { t: string; id: string; del: boolean; ts: string; d?: Record<string, unknown> | null; seq?: number }
-export interface Status { records: number; lastSeq: number; device: string; user: string; files: number; filesSize: number }
+export interface Session { accessToken: string; refreshToken: string; expiresAt: number; userId: string }
+export interface Account { email: string; userId: string; authSecret: string; session: Session }
+interface RemoteRow { tbl: string; id: string; ts: string; deleted: boolean; payload: string | null; seq: number }
+interface PushItem { tbl: string; id: string; ts: string; deleted: boolean; payload: string | null }
 
 /** Rychlý 53bitový otisk řetězce (cyrb53). */
 export function hash(s: string): string {
@@ -58,71 +69,150 @@ function payload(t: TableName, row: Record<string, unknown>): Record<string, unk
 }
 const rowHash = (t: TableName, row: Record<string, unknown>) => hash(JSON.stringify(payload(t, row)));
 const synced = (t: TableName, row: Record<string, unknown>) => !(t === 'settings' && isLocalSetting(String(row.key)));
+const updatedAt = (row: Record<string, unknown>) => (typeof row.updatedAt === 'string' ? row.updatedAt : undefined);
 
 export class SyncError extends Error {
-  constructor(message: string, public status = 0) { super(message); }
+  constructor(message: string, public code: 'network' | 'auth' | 'notfound' | 'server' | 'key' = 'server') { super(message); }
 }
 
-export type Progress = (text: string, part?: number) => void;
+export type Progress = (text: string) => void;
+export interface SyncResult { pushed: number; pulled: number; filesUp: number; filesDown: number; skipped: number }
 
 /** Synchronizační jádro – databáze a fetch se dají podstrčit (testy). */
 export class SyncEngine {
   private running: Promise<SyncResult> | null = null;
-  constructor(public db: DomacnostDB = mainDb, public sdb: SyncDB = new SyncDB(), private fetchFn: typeof fetch = (...a) => fetch(...a)) {}
+  private key: CryptoKey | null = null;
+  constructor(public db: DomacnostDB = mainDb, public sdb: SyncDB = new SyncDB(), private fetchFn: typeof fetch = (...a) => fetch(...a), private kdfIterations?: number) {}
 
   async getMeta<T>(key: string): Promise<T | undefined> { return (await this.sdb.meta.get(key))?.value as T | undefined; }
   async setMeta(key: string, value: unknown) { await this.sdb.meta.put({ key, value }); }
-  async paired() { return !!(await this.getMeta<string>('token')); }
+  async paired() { return !!(await this.getMeta<Account>('account')); }
 
-  private async api(path: string, init: RequestInit = {}, auth = true): Promise<Response> {
-    const server = (await this.getMeta<string>('server')) ?? DEFAULT_SERVER;
-    const token = await this.getMeta<string>('token');
+  // ── Server ───────────────────────────────────────────────
+  private async call(path: string, init: RequestInit & { token?: string } = {}): Promise<Response> {
+    const headers = new Headers(init.headers);
+    headers.set('apikey', SYNC_KEY);
+    if (init.token) headers.set('Authorization', `Bearer ${init.token}`);
     let r: Response;
     try {
-      r = await this.fetchFn(`${server.replace(/\/$/, '')}/api/domacnost-sync/${path}`, {
-        ...init, headers: { ...(init.headers ?? {}), ...(auth && token ? { Authorization: `Bearer ${token}` } : {}) },
-      });
+      r = await this.fetchFn(SYNC_URL + path, { ...init, headers, cache: 'no-store' });
     } catch {
-      throw new SyncError(typeof navigator !== 'undefined' && navigator.onLine === false ? 'Zařízení je offline.' : 'RODINA není dostupná.', 0);
+      throw new SyncError('Bez připojení k internetu – synchronizace proběhne později', 'network');
     }
-    if (!r.ok) {
-      const msg = ((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? `Chyba serveru (${r.status})`;
-      throw new SyncError(msg, r.status);
-    }
-    return r;
+    if (r.ok) return r;
+    let msg = '';
+    try { const j = await r.json(); msg = j.msg || j.message || j.error_description || j.error || ''; } catch { /* prázdné */ }
+    if (r.status === 401 || r.status === 403 || (r.status === 400 && /invalid login|invalid_grant|credentials|refresh token/i.test(msg))) throw new SyncError(msg || 'Přihlášení selhalo', 'auth');
+    if (r.status === 404 || (r.status === 400 && /not.?found/i.test(msg))) throw new SyncError(msg || 'Nenalezeno', 'notfound');
+    throw new SyncError(msg || `Chyba serveru (${r.status})`, 'server');
   }
 
-  /**
-   * Přihlášení účtem RODINY. Heslo se neukládá – RODINA vrátí vlastní klíč zařízení.
-   * Má-li účet dvoufázové ověření, vrátí { need2fa: true } a volá se znovu s kódem.
-   */
-  async login(server: string, email: string, password: string, code: string | undefined, deviceName: string): Promise<{ ok: true } | { need2fa: true }> {
-    await this.setMeta('server', server.trim().replace(/\/$/, '') || DEFAULT_SERVER);
-    const r = await this.api('login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), password, code: code?.trim() || undefined, deviceName }) }, false);
-    const j = (await r.json()) as { token?: string; user?: string; need2fa?: boolean };
-    if (!j.token) return { need2fa: true };
-    await this.sdb.transaction('rw', this.sdb.state, this.sdb.meta, this.sdb.pending, async () => {
-      await this.sdb.state.clear(); await this.sdb.pending.clear();
-      await this.setMeta('token', j.token); await this.setMeta('user', j.user); await this.setMeta('device', deviceName);
-      await this.setMeta('lastSeq', 0); await this.setMeta('mode', 'new'); await this.setMeta('revoked', null);
-    });
-    return { ok: true };
+  private static post(body: unknown): RequestInit {
+    return { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
   }
 
-  async status(): Promise<Status> { return (await this.api('status')).json(); }
+  private async signIn(email: string, authSecret: string): Promise<Session> {
+    const r = await this.call('/auth/v1/token?grant_type=password', SyncEngine.post({ email, password: authSecret }));
+    const j = await r.json() as { access_token: string; refresh_token: string; expires_in: number; user: { id: string } };
+    return { accessToken: j.access_token, refreshToken: j.refresh_token, expiresAt: Date.now() + j.expires_in * 1000, userId: j.user.id };
+  }
 
-  /** Odpojí zařízení (data v zařízení zůstanou). */
-  async unpair() {
-    // klíč zneplatnit i v RODINĚ (když to nejde, např. offline, zůstane zařízení v RODINĚ v seznamu k ručnímu odpojení)
-    if ((await this.paired()) && !(await this.getMeta<boolean>('revoked'))) await this.api('logout', { method: 'POST' }).catch(() => {});
+  /** Platná relace; vypršelou obnoví (nebo se přihlásí znovu odvozeným tajemstvím). */
+  private async session(): Promise<Session> {
+    const a = await this.getMeta<Account>('account');
+    if (!a) throw new SyncError('Zařízení není propojené.', 'auth');
+    if (a.session.expiresAt - Date.now() > 120_000) return a.session;
+    let s: Session;
+    try {
+      const r = await this.call('/auth/v1/token?grant_type=refresh_token', SyncEngine.post({ refresh_token: a.session.refreshToken }));
+      const j = await r.json() as { access_token: string; refresh_token: string; expires_in: number; user: { id: string } };
+      s = { accessToken: j.access_token, refreshToken: j.refresh_token, expiresAt: Date.now() + j.expires_in * 1000, userId: j.user.id };
+    } catch (e) {
+      if ((e as SyncError).code !== 'auth') throw e;
+      s = await this.signIn(a.email, a.authSecret);
+    }
+    await this.setMeta('account', { ...a, session: s });
+    return s;
+  }
+
+  private async cryptoKey(): Promise<CryptoKey> {
+    if (this.key) return this.key;
+    const k = await this.getMeta<CryptoKey>('key');
+    if (!k) throw new SyncError('Zařízení není propojené.', 'auth');
+    return (this.key = k);
+  }
+
+  private async pullRows(after: number): Promise<RemoteRow[]> {
+    const s = await this.session();
+    const q = `select=tbl,id,ts,deleted,payload,seq&tbl=like.${encodeURIComponent(NS + '*')}&seq=gt.${after}&order=seq.asc&limit=${PAGE}`;
+    return (await this.call(`/rest/v1/records?${q}`, { token: s.accessToken })).json();
+  }
+
+  private async fetchRows(tbl: string, ids: string[]): Promise<RemoteRow[]> {
+    const s = await this.session();
+    const list = ids.map((i) => `"${i.replace(/"/g, '\\"')}"`).join(',');
+    return (await this.call(`/rest/v1/records?select=tbl,id,ts,deleted,payload,seq&tbl=eq.${encodeURIComponent(tbl)}&id=in.(${encodeURIComponent(list)})`, { token: s.accessToken })).json();
+  }
+
+  /** Jsou už na serveru nějaká data DOMÁCNOSTI? */
+  async remoteHasData(): Promise<boolean> {
+    const s = await this.session();
+    const rows = await (await this.call(`/rest/v1/records?select=id&tbl=like.${encodeURIComponent(NS + '*')}&deleted=is.false&limit=1`, { token: s.accessToken })).json() as unknown[];
+    return rows.length > 0;
+  }
+
+  private blobPath(userId: string, id: string) { return `/storage/v1/object/files/${userId}/${encodeURIComponent(BLOB_NS + id)}`; }
+
+  // ── Propojení ────────────────────────────────────────────
+  private async connectWith(email: string, authSecret: string, key: CryptoKey) {
+    const session = await this.signIn(email, authSecret);
     await this.sdb.transaction('rw', this.sdb.state, this.sdb.meta, this.sdb.pending, async () => {
-      const server = await this.getMeta<string>('server');
       await this.sdb.state.clear(); await this.sdb.meta.clear(); await this.sdb.pending.clear();
-      if (server) await this.setMeta('server', server);
+      await this.setMeta('account', { email, userId: session.userId, authSecret, session } satisfies Account);
+      await this.setMeta('key', key);
+      await this.setMeta('lastSeq', 0); await this.setMeta('mode', 'new');
     });
+    this.key = key;
   }
 
-  /** První synchronizace druhého zařízení: data v tomto zařízení nahradí data z RODINY. */
+  /** Propojení kódem rodiny – stejným, jaký používá aplikace RODINA. */
+  async connectWithCode(input: string) {
+    const code = normalizeFamilyCode(input);
+    if (!code) throw new SyncError('Kód nemá správný tvar – zkopírujte ho celý (20 znaků)', 'auth');
+    const { email, password } = await familyCodeCredentials(code);
+    const { authSecret, key } = await deriveSyncKeys(email, password, this.kdfIterations);
+    try { await this.connectWith(email, authSecret, key); } catch (e) {
+      if ((e as SyncError).code === 'auth') throw new SyncError('Neplatný kód rodiny', 'auth');
+      throw e;
+    }
+  }
+
+  /** Propojení e-mailem a heslem rodinného účtu RODINY. */
+  async connectWithPassword(email: string, password: string) {
+    const e = normalizeEmail(email);
+    const { authSecret, key } = await deriveSyncKeys(e, password, this.kdfIterations);
+    try { await this.connectWith(e, authSecret, key); } catch (err) {
+      if ((err as SyncError).code === 'auth') throw new SyncError('Nesprávný e-mail nebo heslo', 'auth');
+      throw err;
+    }
+  }
+
+  /** Převezme propojení z aplikace RODINA ve stejném prohlížeči (stejná adresa zubniklinika.github.io). */
+  async connectFromRodina(found: { email: string; authSecret: string; key: CryptoKey }) {
+    await this.connectWith(found.email, found.authSecret, found.key);
+  }
+
+  /** Odpojí zařízení (data v zařízení i na serveru zůstanou). */
+  async unpair() {
+    const a = await this.getMeta<Account>('account');
+    if (a) await this.call('/auth/v1/logout', { method: 'POST', token: a.session.accessToken }).catch(() => undefined);
+    await this.sdb.transaction('rw', this.sdb.state, this.sdb.meta, this.sdb.pending, async () => {
+      await this.sdb.state.clear(); await this.sdb.meta.clear(); await this.sdb.pending.clear();
+    });
+    this.key = null;
+  }
+
+  /** První synchronizace druhého zařízení: data v tomto zařízení nahradí data ze serveru. */
   async replaceLocal(onProgress?: Progress) {
     const keep = (await this.db.settings.toArray()).filter((s) => isLocalSetting(s.key));
     await this.db.transaction('rw', TABLES.map((t) => this.db.table(t)), async () => {
@@ -141,7 +231,7 @@ export class SyncEngine {
   }
 
   private async run(onProgress?: Progress): Promise<SyncResult> {
-    if (!(await this.paired())) throw new SyncError('Zařízení není připojené.');
+    if (!(await this.paired())) throw new SyncError('Zařízení není propojené.', 'auth');
     const res: SyncResult = { pushed: 0, pulled: 0, filesUp: 0, filesDown: 0, skipped: 0 };
     try {
       await this.push(res, onProgress);
@@ -152,19 +242,22 @@ export class SyncEngine {
       await this.setMeta('mode', 'ready');
       return res;
     } catch (e) {
-      await this.setMeta('lastError', (e as Error).message);
-      if (e instanceof SyncError && e.status === 401) await this.setMeta('revoked', true);
-      throw e;
+      const err = e as SyncError;
+      const msg = err.name === 'OperationError' ? 'Data na serveru nejdou rozšifrovat – byl použit jiný kód rodiny?' : err.message;
+      await this.setMeta('lastError', msg);
+      if (err.code === 'auth') await this.setMeta('revoked', true);
+      throw err.name === 'OperationError' ? new SyncError(msg, 'key') : e;
     }
   }
 
   // ── Odeslání ─────────────────────────────────────────────
   private async push(res: SyncResult, onProgress?: Progress) {
-    const ts = new Date().toISOString();
-    const out: { c: Change; k: string; h: string | null }[] = [];
+    const now = new Date().toISOString();
+    const key = await this.cryptoKey();
+    const out: { item: PushItem; k: string; t: TableName; h: string | null; ts: string }[] = [];
     for (const t of TABLES) {
       const rows = (await this.db.table(t).toArray()) as Record<string, unknown>[];
-      const st = new Map((await this.sdb.state.where('t').equals(t).toArray()).map((s) => [s.k, s.h]));
+      const st = new Map((await this.sdb.state.where('t').equals(t).toArray()).map((s) => [s.k, s]));
       const seen = new Set<string>();
       for (const row of rows) {
         if (!synced(t, row)) continue;
@@ -172,116 +265,154 @@ export class SyncEngine {
         const k = keyOf(t, id);
         seen.add(k);
         const h = rowHash(t, row);
-        if (st.get(k) === h) continue;
+        const prev = st.get(k);
+        if (prev?.h === h) continue;
         if (t === 'files') {
           // obsah souboru musí být na serveru dřív než jeho záznam
-          try { await this.uploadFile(row as unknown as StoredFile, onProgress); res.filesUp++; } catch (e) {
-            if (e instanceof SyncError && (e.status === 401 || e.status === 0)) throw e;
+          try { await this.uploadFile(row as unknown as StoredFile, key, onProgress); res.filesUp++; } catch (e) {
+            if ((e as SyncError).code === 'auth' || (e as SyncError).code === 'network') throw e;
             res.skipped++; continue;
           }
         }
-        out.push({ c: { t, id, del: false, ts, d: payload(t, row) }, k, h });
+        const u = updatedAt(row);
+        const ts = u && u > (prev?.ts ?? '') && u <= now ? u : now;
+        out.push({ item: { tbl: NS + t, id, ts, deleted: false, payload: await encryptJson(key, payload(t, row)) }, k, t, h, ts });
       }
-      for (const k of st.keys()) if (!seen.has(k)) out.push({ c: { t, id: k.slice(t.length + 1), del: true, ts }, k, h: null });
+      for (const [k, s] of st) {
+        if (seen.has(k)) continue;
+        const ts = now > (s.ts ?? '') ? now : s.ts!;
+        out.push({ item: { tbl: NS + t, id: k.slice(t.length + 1), ts, deleted: true, payload: null }, k, t, h: null, ts });
+      }
     }
-    // po dávkách (limit velikosti požadavku)
-    for (let i = 0; i < out.length;) {
-      const batch: typeof out = [];
-      let size = 0;
-      while (i < out.length && batch.length < BATCH_COUNT) {
-        const s = JSON.stringify(out[i].c).length;
-        if (batch.length && size + s > BATCH_BYTES) break;
-        batch.push(out[i]); size += s; i++;
-      }
-      onProgress?.(`Odesílám změny ${Math.min(i, out.length)} / ${out.length}`, i / out.length);
-      await this.api('push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ changes: batch.map((b) => b.c) }) });
+    for (let i = 0; i < out.length; i += BATCH) {
+      const batch = out.slice(i, i + BATCH);
+      onProgress?.(`Odesílám změny ${Math.min(i + BATCH, out.length)} / ${out.length}`);
+      const s = await this.session();
+      const rejected = await (await this.call('/rest/v1/rpc/push_records', { ...SyncEngine.post({ items: batch.map((b) => b.item) }), token: s.accessToken })).json() as { tbl: string; id: string }[];
+      const rej = new Set(rejected.map((r) => keyOf(r.tbl.slice(NS.length), r.id)));
       await this.sdb.transaction('rw', this.sdb.state, async () => {
         for (const b of batch) {
+          if (rej.has(b.k)) continue;
           if (b.h === null) await this.sdb.state.delete(b.k);
-          else await this.sdb.state.put({ k: b.k, t: b.c.t, h: b.h });
+          else await this.sdb.state.put({ k: b.k, t: b.t, h: b.h, ts: b.ts });
         }
       });
-      res.pushed += batch.length;
+      for (const b of batch) {
+        if (b.h === null && b.t === 'files' && !rej.has(b.k)) await this.call(this.blobPath(s.userId, b.k.slice(6)), { method: 'DELETE', token: s.accessToken }).catch(() => undefined);
+      }
+      res.pushed += batch.length - rej.size;
+      // server má novější verzi – převzít ji
+      const byTable = new Map<string, string[]>();
+      for (const r of rejected) byTable.set(r.tbl, [...(byTable.get(r.tbl) ?? []), r.id]);
+      for (const [tbl, ids] of byTable) {
+        for (const id of ids) await this.sdb.state.delete(keyOf(tbl.slice(NS.length), id));
+        for (const row of await this.fetchRows(tbl, ids)) if (await this.apply(row, key, res, true)) res.pulled++;
+      }
     }
   }
 
-  private async uploadFile(f: StoredFile, onProgress?: Progress) {
-    const size = f.blob.size;
-    const parts = Math.max(1, Math.ceil(size / PART));
-    for (let p = 0; p < parts; p++) {
-      onProgress?.(`Nahrávám ${f.name}${parts > 1 ? ` (${p + 1}/${parts})` : ''}`);
-      const chunk = f.blob.slice(p * PART, Math.min(size, (p + 1) * PART));
-      await this.api(`files/${encodeURIComponent(f.id)}?part=${p}&parts=${parts}&size=${size}`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: await chunk.arrayBuffer() });
-    }
+  private async uploadFile(f: StoredFile, key: CryptoKey, onProgress?: Progress) {
+    onProgress?.(`Nahrávám ${f.name}`);
+    const s = await this.session();
+    const data = await encryptBytes(key, new Uint8Array(await f.blob.arrayBuffer()));
+    await this.call(this.blobPath(s.userId, f.id), {
+      method: 'POST', token: s.accessToken, body: data as BodyInit,
+      headers: { 'Content-Type': 'application/octet-stream', 'x-upsert': 'true' },
+    });
   }
 
-  private async downloadFile(id: string, mime: string): Promise<Blob> {
-    const info = (await (await this.api(`files/${encodeURIComponent(id)}`)).json()) as { parts: number };
-    const chunks: ArrayBuffer[] = [];
-    for (let p = 0; p < info.parts; p++) chunks.push(await (await this.api(`files/${encodeURIComponent(id)}?part=${p}`)).arrayBuffer());
-    return new Blob(chunks, { type: mime || 'application/octet-stream' });
+  private async downloadFile(id: string, mime: string, key: CryptoKey): Promise<Blob> {
+    const s = await this.session();
+    const r = await this.call(`/storage/v1/object/authenticated/files/${s.userId}/${encodeURIComponent(BLOB_NS + id)}`, { token: s.accessToken });
+    const bytes = await decryptBytes(key, new Uint8Array(await r.arrayBuffer()));
+    return new Blob([bytes as BlobPart], { type: mime || 'application/octet-stream' });
   }
 
   // ── Stažení ──────────────────────────────────────────────
   private async pull(res: SyncResult, onProgress?: Progress) {
+    const key = await this.cryptoKey();
     let since = (await this.getMeta<number>('lastSeq')) ?? 0;
     for (;;) {
-      const page = (await (await this.api(`changes?since=${since}&limit=500`)).json()) as { changes: Change[]; last: number; more: boolean };
-      if (page.changes.length) onProgress?.(`Stahuji změny (${res.pulled + page.changes.length})`);
-      for (const c of page.changes) if (await this.apply(c, res)) res.pulled++;
-      since = page.last;
+      const rows = await this.pullRows(since);
+      if (!rows.length) break;
+      onProgress?.(`Stahuji změny (${res.pulled + rows.length})`);
+      for (const r of rows) if (await this.apply(r, key, res)) res.pulled++;
+      since = rows[rows.length - 1].seq;
       await this.setMeta('lastSeq', since);
-      if (!page.more) break;
+      if (rows.length < PAGE) break;
     }
   }
 
-  /** Uloží jednu změnu ze serveru. Vrací false, pokud ji přeskočila kvůli neodeslané místní změně. */
-  private async apply(c: Change, res: SyncResult): Promise<boolean> {
-    if (!(TABLES as readonly string[]).includes(c.t)) return false;
-    const t = c.t as TableName;
-    if (t === 'settings' && isLocalSetting(c.id)) return false;
+  /** Uloží jeden záznam ze serveru. Vrací false, pokud ho přeskočil kvůli neodeslané místní změně. */
+  private async apply(r: RemoteRow, key: CryptoKey, res: SyncResult, force = false): Promise<boolean> {
+    if (!r.tbl.startsWith(NS)) return false;
+    const t = r.tbl.slice(NS.length) as TableName;
+    if (!(TABLES as readonly string[]).includes(t)) return false;
+    if (t === 'settings' && isLocalSetting(r.id)) return false;
+    const d = r.deleted || !r.payload ? null : await decryptJson<Record<string, unknown>>(key, r.payload);
     const table = this.db.table(t);
-    const k = keyOf(t, c.id);
-    const local = (await table.get(c.id)) as Record<string, unknown> | undefined;
+    const k = keyOf(t, r.id);
+    const local = (await table.get(r.id)) as Record<string, unknown> | undefined;
     const st = await this.sdb.state.get(k);
-    // místní změna, kterou server ještě nezná → ponechat, odejde příště (vyhraje novější)
-    if (local && (!st || rowHash(t, local) !== st.h)) {
-      if (!c.del && c.d && rowHash(t, c.d) === rowHash(t, local)) { await this.sdb.state.put({ k, t, h: rowHash(t, local) }); return true; }
+    // místní změna, kterou server ještě nezná → ponechat, odejde příště (server rozhodne, která je novější)
+    if (!force && local && (!st || rowHash(t, local) !== st.h)) {
+      if (d && rowHash(t, d) === rowHash(t, local)) { await this.sdb.state.put({ k, t, h: rowHash(t, local), ts: r.ts }); return true; }
       return false;
     }
-    if (c.del || !c.d) {
-      if (local) await table.delete(c.id);
+    if (!d) {
+      if (local) await table.delete(r.id);
       await this.sdb.state.delete(k);
-      await this.sdb.pending.delete(c.id);
+      await this.sdb.pending.delete(r.id);
       return true;
     }
     if (t === 'files') {
-      const meta = c.d as unknown as Omit<StoredFile, 'blob'>;
+      const meta = d as unknown as Omit<StoredFile, 'blob'>;
       const same = local && (local as unknown as StoredFile).size === meta.size && (local as unknown as StoredFile).sha256 === meta.sha256;
       let blob = same ? (local as unknown as StoredFile).blob : null;
       if (!blob) {
-        try { blob = await this.downloadFile(c.id, meta.mime); res.filesDown++; } catch (e) {
-          if (e instanceof SyncError && e.status === 404) { await this.sdb.pending.put({ id: c.id, d: c.d, ts: c.ts }); return false; }
+        try { blob = await this.downloadFile(r.id, meta.mime, key); res.filesDown++; } catch (e) {
+          if ((e as SyncError).code === 'notfound') { await this.sdb.pending.put({ id: r.id, d, ts: r.ts }); return false; }
           throw e;
         }
       }
-      await table.put({ ...c.d, blob });
+      await table.put({ ...d, blob });
     } else {
-      await table.put(c.d);
+      await table.put(d);
     }
-    await this.sdb.state.put({ k, t, h: rowHash(t, c.d) });
+    await this.sdb.state.put({ k, t, h: rowHash(t, d), ts: r.ts });
     return true;
   }
 
   private async retryPending(res: SyncResult, onProgress?: Progress) {
-    for (const p of await this.sdb.pending.toArray()) {
+    const pend = await this.sdb.pending.toArray();
+    if (!pend.length) return;
+    const key = await this.cryptoKey();
+    for (const p of pend) {
       onProgress?.('Stahuji soubory…');
-      if (await this.apply({ t: 'files', id: p.id, del: false, ts: p.ts, d: p.d }, res)) await this.sdb.pending.delete(p.id);
+      const payload = await encryptJson(key, p.d);
+      if (await this.apply({ tbl: NS + 'files', id: p.id, ts: p.ts, deleted: false, payload, seq: 0 }, key, res)) await this.sdb.pending.delete(p.id);
     }
   }
 }
 
-export interface SyncResult { pushed: number; pulled: number; filesUp: number; filesDown: number; skipped: number }
+/**
+ * Propojení aplikace RODINA ve stejném prohlížeči (obě aplikace jsou na adrese zubniklinika.github.io).
+ * Jen čte – databázi RODINY nikdy nevytváří ani nemění.
+ */
+export async function findRodinaConnection(): Promise<{ email: string; authSecret: string; key: CryptoKey } | null> {
+  try {
+    if (typeof indexedDB === 'undefined' || !indexedDB.databases) return null;
+    if (!(await indexedDB.databases()).some((d) => d.name === 'rodina')) return null;
+    const idb = await new Promise<IDBDatabase>((ok, ko) => { const q = indexedDB.open('rodina'); q.onsuccess = () => ok(q.result); q.onerror = () => ko(q.error); q.onupgradeneeded = () => { q.transaction?.abort(); }; });
+    try {
+      if (!idb.objectStoreNames.contains('syncMeta')) return null;
+      const get = (k: string) => new Promise<unknown>((ok, ko) => { const q = idb.transaction('syncMeta').objectStore('syncMeta').get(k); q.onsuccess = () => ok((q.result as { value?: unknown } | undefined)?.value); q.onerror = () => ko(q.error); });
+      const account = await get('account') as { email?: string; authSecret?: string } | undefined;
+      const key = await get('key') as CryptoKey | undefined;
+      return account?.email && account.authSecret && key ? { email: account.email, authSecret: account.authSecret, key } : null;
+    } finally { idb.close(); }
+  } catch { return null; }
+}
 
 // ── Aplikace: automatická synchronizace ─────────────────────
 export const engine = new SyncEngine();

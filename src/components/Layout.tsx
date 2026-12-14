@@ -122,13 +122,13 @@ export function Fab({ onClick, children }: { onClick: () => void; children: Reac
 function SyncFooter() {
   useSyncUi();
   const meta = useLiveQuery(async () => Object.fromEntries((await engine.sdb.meta.toArray()).map((m) => [m.key, m.value]))) as Record<string, unknown> | undefined;
-  const on = !!meta?.token && meta?.mode !== 'new';
+  const on = !!meta?.account && meta?.mode !== 'new';
   if (!on) return <div className="mt-auto px-3 text-[11px] text-ios-gray2">Data jsou uložena pouze v tomto zařízení.</div>;
   const err = syncUi.error ?? (meta?.lastError as string | null);
   return (
     <NavLink to="/nastaveni" className="mt-auto px-3 text-[11px] text-ios-gray2 flex items-center gap-1.5">
       {syncUi.busy ? <Loader2 size={12} className="animate-spin shrink-0" /> : <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${err ? 'bg-ios-orange' : 'bg-ios-green'}`} />}
-      <span className="truncate">{syncUi.busy ? 'Synchronizuji…' : err ? 'Synchronizace čeká' : 'Synchronizováno přes RODINU'}</span>
+      <span className="truncate">{syncUi.busy ? 'Synchronizuji…' : err ? 'Synchronizace čeká' : 'Synchronizováno'}</span>
     </NavLink>
   );
 }

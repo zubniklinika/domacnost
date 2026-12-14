@@ -3,8 +3,7 @@ import { CheckCircle2, CloudOff, Link2, Loader2, RefreshCw, Unlink } from 'lucid
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Field, Sheet, TextInput, useUI } from '../components/ui';
 import { db } from '../db/db';
-import { fmtBytes } from '../lib/format';
-import { DEFAULT_SERVER, engine, onSyncChange, syncNow, syncUi, type Status } from '../lib/sync';
+import { engine, findRodinaConnection, onSyncChange, syncNow, syncUi } from '../lib/sync';
 
 const ago = (iso?: string | null) => {
   if (!iso) return 'zatím nikdy';
@@ -13,59 +12,52 @@ const ago = (iso?: string | null) => {
   if (s < 3600) return `před ${Math.round(s / 60)} min`;
   return new Date(iso).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 };
-export const defaultDeviceName = () => {
-  const ua = navigator.userAgent;
-  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'iPad';
-  if (/iPhone/.test(ua)) return 'iPhone';
-  return 'Počítač';
-};
 
 export function useSyncUi() {
   return useSyncExternalStore(onSyncChange, () => `${syncUi.busy}|${syncUi.text}|${syncUi.error ?? ''}`);
 }
 
-/** Nastavení → Synchronizace přes RODINU. */
+type Found = Awaited<ReturnType<typeof findRodinaConnection>>;
+
+/** Nastavení → Synchronizace iPad ↔ iPhone (přes šifrovanou synchronizaci aplikace RODINA). */
 export function SyncSettings() {
   const { toast, confirm } = useUI();
   useSyncUi();
   const meta = useLiveQuery(async () => Object.fromEntries((await engine.sdb.meta.toArray()).map((m) => [m.key, m.value]))) as Record<string, unknown> | undefined;
   const localCount = useLiveQuery(async () => (await db.items.count()) + (await db.tasks.count()) + (await db.documents.count()) + (await db.services.count())) ?? 0;
-  const [server, setServer] = useState(DEFAULT_SERVER);
+  const [code, setCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [code, setCode] = useState('');
-  const [need2fa, setNeed2fa] = useState(false);
-  const [name, setName] = useState(defaultDeviceName());
+  const [byPassword, setByPassword] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [choice, setChoice] = useState<Status | null>(null);
-  const [status, setStatus] = useState<Status | null>(null);
-  const [advanced, setAdvanced] = useState(false);
+  const [choice, setChoice] = useState(false);
+  const [found, setFound] = useState<Found>(null);
 
-  const paired = !!meta?.token;
+  const paired = !!meta?.account;
   const mode = meta?.mode as string | undefined;
-  useEffect(() => { if (meta?.server) setServer(String(meta.server)); }, [meta?.server]);
-  useEffect(() => { if (paired && mode === 'ready') engine.status().then(setStatus).catch(() => {}); }, [paired, mode, meta?.lastSyncAt]);
+  useEffect(() => { if (!paired) findRodinaConnection().then(setFound); }, [paired]);
 
-  const login = async () => {
-    if (!email.trim() || !password) return toast('Zadejte e-mail a heslo z RODINY', 'error');
-    if (need2fa && code.trim().length < 6) return toast('Zadejte ověřovací kód', 'error');
-    setBusy('Přihlašuji…');
+  /** Po propojení: server prázdný → nahrát; tady prázdno → stáhnout; data na obou místech → zeptat se. */
+  const firstSync = async () => {
+    setBusy('Zjišťuji data na serveru…');
+    const remote = await engine.remoteHasData();
+    if (!remote) await start('upload');
+    else if (localCount === 0) await start('replace');
+    else setChoice(true);
+  };
+
+  const connect = async (how: () => Promise<void>) => {
+    setBusy('Propojuji…');
     try {
-      const r = await engine.login(server, email, password, need2fa ? code : undefined, name.trim() || defaultDeviceName());
-      if ('need2fa' in r) { setNeed2fa(true); return; }
-      setPassword(''); setCode(''); setNeed2fa(false);
-      const st = await engine.status();
-      // RODINA prázdná → nahrát; tady prázdno → stáhnout; data na obou místech → zeptat se
-      if (st.records === 0) await start('upload');
-      else if (localCount === 0) await start('replace');
-      else setChoice(st);
+      await how();
+      setCode(''); setPassword('');
+      await firstSync();
     } catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(null); }
   };
 
-  /** První synchronizace: nahrát (RODINA je prázdná), stáhnout (nahradit data v zařízení) nebo sloučit. */
   const start = async (how: 'upload' | 'replace' | 'merge') => {
-    setChoice(null);
-    setBusy(how === 'replace' ? 'Stahuji data z RODINY…' : 'Odesílám data do RODINY…');
+    setChoice(false);
+    setBusy(how === 'replace' ? 'Stahuji data…' : 'Odesílám data…');
     try {
       if (how === 'replace') await engine.replaceLocal((t) => setBusy(t));
       else { await engine.setMeta('mode', 'ready'); await engine.sync((t) => setBusy(t)); }
@@ -75,8 +67,8 @@ export function SyncSettings() {
   };
 
   const unpair = async () => {
-    if (!(await confirm({ title: 'Odpojit synchronizaci?', message: 'Data v tomto zařízení zůstanou, jen se přestanou synchronizovat. V RODINĚ zůstanou také.', confirmLabel: 'Odpojit' }))) return;
-    await engine.unpair(); setStatus(null); toast('Synchronizace odpojena');
+    if (!(await confirm({ title: 'Odpojit synchronizaci?', message: 'Data v tomto zařízení zůstanou, jen se přestanou synchronizovat. Na serveru zůstanou také.', confirmLabel: 'Odpojit' }))) return;
+    await engine.unpair(); toast('Synchronizace odpojena');
   };
 
   if (!paired || mode === 'new') {
@@ -85,37 +77,49 @@ export function SyncSettings() {
         <div className="flex items-start gap-3">
           <Link2 size={20} className="text-ios-blue mt-0.5 shrink-0" />
           <div className="text-[14px] text-ios-label/80 min-w-0">
-            Přihlaste se stejným e-mailem a heslem jako do aplikace <b>RODINA</b>. Data se pak sama synchronizují mezi iPadem a iPhonem. V RODINĚ jsou uložená šifrovaně a heslo se v tomto zařízení neukládá.
+            Data se samy synchronizují mezi iPadem a iPhonem – stejně jako v aplikaci <b>RODINA</b> a <b>stejným kódem rodiny</b>. Vše se šifruje přímo v zařízení; data DOMÁCNOSTI jsou od dat RODINY oddělená.
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="E-mail"><TextInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" autoCapitalize="none" inputMode="email" /></Field>
-          <Field label="Heslo"><TextInput type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" onKeyDown={(e) => { if (e.key === 'Enter') login(); }} /></Field>
-          {need2fa && <Field label="Ověřovací kód z aplikace"><TextInput value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" autoFocus /></Field>}
-        </div>
-        {advanced ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field label="Název zařízení"><TextInput value={name} onChange={(e) => setName(e.target.value)} /></Field>
-            <Field label="Adresa RODINY"><TextInput value={server} onChange={(e) => setServer(e.target.value)} inputMode="url" /></Field>
-          </div>
-        ) : <button className="text-[13px] text-ios-blue" onClick={() => setAdvanced(true)}>Další možnosti…</button>}
-        <button className="btn-primary" disabled={!!busy} onClick={login}>{busy ? <><Loader2 size={17} className="animate-spin" /> {busy}</> : <><Link2 size={17} /> Přihlásit se účtem RODINY</>}</button>
 
-        <Sheet open={!!choice} onClose={() => setChoice(null)} title="Data jsou na obou místech">
-          {choice && (
-            <div className="space-y-3 text-[14px]">
-              <p>V RODINĚ je {choice.records} záznamů a {choice.files} souborů ({fmtBytes(choice.filesSize)}) z jiného zařízení. V tomto zařízení jsou také vlastní data ({localCount} položek, úkolů a dokumentů).</p>
-              <button className="w-full text-left card-pad border-2 border-ios-blue/40" onClick={() => start('replace')}>
-                <div className="font-semibold">Stáhnout data z RODINY</div>
-                <div className="text-ios-gray text-[13px]">Data v tomto zařízení se nahradí daty z RODINY. Data v tomto zařízení si předem zazálohujte.</div>
-              </button>
-              <button className="w-full text-left card-pad" onClick={() => start('merge')}>
-                <div className="font-semibold">Sloučit s daty v tomto zařízení</div>
-                <div className="text-ios-gray text-[13px]">Záznamy z obou míst se spojí. Pokud jste na obou zařízeních zadávali stejné věci zvlášť, budou dvakrát.</div>
-              </button>
-              <button className="btn-secondary w-full" onClick={async () => { setChoice(null); await engine.unpair(); }}>Zrušit</button>
-            </div>
-          )}
+        {found && !byPassword && (
+          <div className="rounded-2xl bg-ios-green/10 p-3 space-y-2">
+            <div className="text-[14px]"><b>RODINA je v tomto zařízení propojená.</b> DOMÁCNOST může použít stejné propojení – nic nemusíte zadávat.</div>
+            <button className="btn-primary w-full" disabled={!!busy} onClick={() => connect(() => engine.connectFromRodina(found))}>
+              {busy ? <><Loader2 size={17} className="animate-spin" /> {busy}</> : <><Link2 size={17} /> Propojit stejně jako RODINU</>}
+            </button>
+          </div>
+        )}
+
+        {byPassword ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="E-mail rodinného účtu"><TextInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" autoCapitalize="none" inputMode="email" /></Field>
+            <Field label="Heslo"><TextInput type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" /></Field>
+          </div>
+        ) : (
+          <Field label={found ? 'Nebo vložte kód rodiny' : 'Kód rodiny (stejný jako v RODINĚ)'}>
+            <TextInput value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && code.trim()) void connect(() => engine.connectWithCode(code)); }}
+              placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false} className="font-mono" />
+          </Field>
+        )}
+        <button className={found && !byPassword ? 'btn-secondary' : 'btn-primary'} disabled={!!busy || (byPassword ? !email.trim() || !password : !code.trim())}
+          onClick={() => connect(() => (byPassword ? engine.connectWithPassword(email, password) : engine.connectWithCode(code)))}>
+          {busy && !found ? <><Loader2 size={17} className="animate-spin" /> {busy}</> : <><Link2 size={17} /> Propojit</>}
+        </button>
+        <div><button className="text-[13px] text-ios-blue" onClick={() => setByPassword(!byPassword)}>{byPassword ? 'Propojit kódem rodiny' : 'Jiný účet (e-mail a heslo)'}</button></div>
+
+        <Sheet open={choice} onClose={() => setChoice(false)} title="Data jsou na obou místech">
+          <div className="space-y-3 text-[14px]">
+            <p>Na serveru už jsou data DOMÁCNOSTI z jiného zařízení a v tomto zařízení jsou také vlastní data ({localCount} položek, úkolů a dokumentů).</p>
+            <button className="w-full text-left card-pad border-2 border-ios-blue/40" onClick={() => start('replace')}>
+              <div className="font-semibold">Stáhnout data z druhého zařízení</div>
+              <div className="text-ios-gray text-[13px]">Data v tomto zařízení se nahradí. Data v tomto zařízení si předem zazálohujte.</div>
+            </button>
+            <button className="w-full text-left card-pad" onClick={() => start('merge')}>
+              <div className="font-semibold">Sloučit s daty v tomto zařízení</div>
+              <div className="text-ios-gray text-[13px]">Záznamy z obou míst se spojí. Pokud jste na obou zařízeních zadávali stejné věci zvlášť, budou dvakrát.</div>
+            </button>
+            <button className="btn-secondary w-full" onClick={async () => { setChoice(false); await engine.unpair(); }}>Zrušit</button>
+          </div>
         </Sheet>
       </div>
     );
@@ -129,11 +133,8 @@ export function SyncSettings() {
           : error ? <CloudOff size={20} className="text-ios-orange mt-0.5 shrink-0" />
           : <CheckCircle2 size={20} className="text-ios-green mt-0.5 shrink-0" />}
         <div className="min-w-0 text-[14px]">
-          <div className="font-semibold">{meta?.revoked ? 'Zařízení bylo v RODINĚ odpojeno – přihlaste se znovu' : syncUi.busy ? (syncUi.text || 'Synchronizuji…') : 'Synchronizace zapnutá'}</div>
-          <div className="text-ios-gray break-words">
-            {String(meta?.device ?? '')} · {String(meta?.user ?? '')} · poslední synchronizace {ago(meta?.lastSyncAt as string)}
-          </div>
-          {status && <div className="text-ios-gray">V RODINĚ: {status.records} záznamů, {status.files} souborů ({fmtBytes(status.filesSize)})</div>}
+          <div className="font-semibold">{meta?.revoked ? 'Propojení vypršelo – propojte zařízení znovu' : syncUi.busy ? (syncUi.text || 'Synchronizuji…') : 'Synchronizace zapnutá'}</div>
+          <div className="text-ios-gray break-words">Poslední synchronizace {ago(meta?.lastSyncAt as string)}</div>
           {error && !syncUi.busy && <div className="text-ios-orange break-words">Naposledy se nepodařilo: {error}. Zkusí se to znovu automaticky.</div>}
         </div>
       </div>
@@ -142,7 +143,7 @@ export function SyncSettings() {
           <RefreshCw size={17} /> Synchronizovat teď
         </button>}
         {meta?.revoked
-          ? <button className="btn-primary" onClick={async () => { await engine.unpair(); setStatus(null); }}><Link2 size={17} /> Přihlásit znovu</button>
+          ? <button className="btn-primary" onClick={() => engine.unpair()}><Link2 size={17} /> Propojit znovu</button>
           : <button className="btn-secondary" onClick={unpair}><Unlink size={17} /> Odpojit</button>}
       </div>
       <div className="text-[12px] text-ios-gray">Změny se odesílají automaticky pár sekund po úpravě, při otevření aplikace a každou minutu. Offline se data ukládají v zařízení a odešlou se po připojení.</div>
