@@ -92,6 +92,21 @@ export class SyncEngine {
     return r;
   }
 
+  /** Výměna jednorázového kódu z RODINY za klíč zařízení. */
+  async pair(server: string, code: string, deviceName: string) {
+    await this.setMeta('server', server.trim().replace(/\/$/, '') || DEFAULT_SERVER);
+    const r = await this.api('pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, deviceName }) }, false);
+    await this.connected((await r.json()) as { token: string; user: string }, deviceName);
+  }
+
+  private async connected(j: { token: string; user: string }, deviceName: string) {
+    await this.sdb.transaction('rw', this.sdb.state, this.sdb.meta, this.sdb.pending, async () => {
+      await this.sdb.state.clear(); await this.sdb.pending.clear();
+      await this.setMeta('token', j.token); await this.setMeta('user', j.user); await this.setMeta('device', deviceName);
+      await this.setMeta('lastSeq', 0); await this.setMeta('mode', 'new'); await this.setMeta('revoked', null);
+    });
+  }
+
   /**
    * Přihlášení účtem RODINY. Heslo se neukládá – RODINA vrátí vlastní klíč zařízení.
    * Má-li účet dvoufázové ověření, vrátí { need2fa: true } a volá se znovu s kódem.
@@ -101,11 +116,7 @@ export class SyncEngine {
     const r = await this.api('login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), password, code: code?.trim() || undefined, deviceName }) }, false);
     const j = (await r.json()) as { token?: string; user?: string; need2fa?: boolean };
     if (!j.token) return { need2fa: true };
-    await this.sdb.transaction('rw', this.sdb.state, this.sdb.meta, this.sdb.pending, async () => {
-      await this.sdb.state.clear(); await this.sdb.pending.clear();
-      await this.setMeta('token', j.token); await this.setMeta('user', j.user); await this.setMeta('device', deviceName);
-      await this.setMeta('lastSeq', 0); await this.setMeta('mode', 'new'); await this.setMeta('revoked', null);
-    });
+    await this.connected({ token: j.token, user: j.user ?? '' }, deviceName);
     return { ok: true };
   }
 

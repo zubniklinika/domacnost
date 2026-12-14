@@ -14,10 +14,18 @@ function fakeServer() {
   const recs = new Map<string, { t: string; id: string; d: unknown; del: boolean; ts: string; seq: number }>();
   const files = new Map<string, { parts: (Uint8Array | null)[]; size: number }>();
   const tokens = new Set<string>();
+  const codes = new Set(['ABCD2345']);
   const res = (body: unknown, status = 200) => new Response(body instanceof Uint8Array ? new Blob([body as BlobPart]) : JSON.stringify(body), { status });
   const fetchFn = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input));
     const path = url.pathname.replace('/api/domacnost-sync/', '');
+    if (path === 'pair') {
+      const b = JSON.parse(String(init!.body));
+      if (!codes.delete(b.code.toUpperCase().replace(/[^A-Z0-9]/g, ''))) return res({ error: 'Kód neplatí.' }, 400);
+      const token = `hs_${Math.random().toString(36).slice(2)}xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`;
+      tokens.add(token);
+      return res({ token, user: 'Petr' });
+    }
     if (path === 'login') {
       const b = JSON.parse(String(init!.body));
       if (b.email !== 'petr@rodina.cz' || b.password !== 'Heslo123456!') return res({ error: 'Nesprávný e-mail nebo heslo.' }, 401);
@@ -149,6 +157,19 @@ describe('synchronizace přes RODINU', () => {
     expect(await a.e.paired()).toBe(false);
     const r = await s.fetchFn('http://rodina.test/api/domacnost-sync/status', { headers: { Authorization: `Bearer ${token}` } });
     expect(r.status).toBe(401);
+  });
+
+  it('připojení kódem z RODINY (jen jednou)', async () => {
+    const s = fakeServer();
+    const a = await device(s);
+    await a.db.items.put({ id: 'k', name: 'Kotel' } as never); await a.e.sync();
+    const db = new DomacnostDB('dev-kod'); const sdb = new SyncDB('dev-kod-sync'); await db.open(); await sdb.open();
+    const e = new SyncEngine(db, sdb, s.fetchFn);
+    await e.pair('http://rodina.test', 'abcd-2345', 'iPhone');
+    await e.replaceLocal();
+    expect(await db.items.get('k')).toBeTruthy();
+    const e2 = new SyncEngine(new DomacnostDB('dev-kod2'), new SyncDB('dev-kod2-sync'), s.fetchFn);
+    await expect(e2.pair('http://rodina.test', 'ABCD-2345', 'x')).rejects.toThrow('Kód neplatí.');
   });
 
   it('chybné heslo', async () => {

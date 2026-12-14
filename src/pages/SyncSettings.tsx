@@ -35,6 +35,8 @@ export function SyncSettings() {
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [need2fa, setNeed2fa] = useState(false);
+  const [pairCode, setPairCode] = useState('');
+  const [byPassword, setByPassword] = useState(false);
   const [name, setName] = useState(defaultDeviceName());
   const [busy, setBusy] = useState<string | null>(null);
   const [choice, setChoice] = useState<Status | null>(null);
@@ -54,12 +56,26 @@ export function SyncSettings() {
       const r = await engine.login(server, email, password, need2fa ? code : undefined, name.trim() || defaultDeviceName());
       if ('need2fa' in r) { setNeed2fa(true); return; }
       setPassword(''); setCode(''); setNeed2fa(false);
-      const st = await engine.status();
-      // RODINA prázdná → nahrát; tady prázdno → stáhnout; data na obou místech → zeptat se
-      if (st.records === 0) await start('upload');
-      else if (localCount === 0) await start('replace');
-      else setChoice(st);
+      await firstSync();
     } catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(null); }
+  };
+
+  const pair = async () => {
+    if (pairCode.replace(/[^a-z0-9]/gi, '').length < 8) return toast('Opište 8místný kód z RODINY', 'error');
+    setBusy('Připojuji…');
+    try {
+      await engine.pair(server, pairCode, name.trim() || defaultDeviceName());
+      setPairCode('');
+      await firstSync();
+    } catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(null); }
+  };
+
+  /** RODINA prázdná → nahrát; tady prázdno → stáhnout; data na obou místech → zeptat se. */
+  const firstSync = async () => {
+    const st = await engine.status();
+    if (st.records === 0) await start('upload');
+    else if (localCount === 0) await start('replace');
+    else setChoice(st);
   };
 
   /** První synchronizace: nahrát (RODINA je prázdná), stáhnout (nahradit data v zařízení) nebo sloučit. */
@@ -85,21 +101,32 @@ export function SyncSettings() {
         <div className="flex items-start gap-3">
           <Link2 size={20} className="text-ios-blue mt-0.5 shrink-0" />
           <div className="text-[14px] text-ios-label/80 min-w-0">
-            Přihlaste se stejným e-mailem a heslem jako do aplikace <b>RODINA</b>. Data se pak sama synchronizují mezi iPadem a iPhonem. V RODINĚ jsou uložená šifrovaně a heslo se v tomto zařízení neukládá.
+            Data se samy synchronizují mezi iPadem a iPhonem přes vaši aplikaci <b>RODINA</b>. Jsou tam uložená šifrovaně.
+            {!byPassword && (
+              <ol className="list-decimal pl-5 mt-2 space-y-0.5 text-ios-gray">
+                <li>V RODINĚ otevřete <i>Inventář → ikona synchronizace</i> a klepněte na <i>Připojit zařízení</i>.</li>
+                <li>Zobrazený kód opište sem. Pro každé zařízení vytvořte nový kód.</li>
+              </ol>
+            )}
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="E-mail"><TextInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" autoCapitalize="none" inputMode="email" /></Field>
-          <Field label="Heslo"><TextInput type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" onKeyDown={(e) => { if (e.key === 'Enter') login(); }} /></Field>
-          {need2fa && <Field label="Ověřovací kód z aplikace"><TextInput value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" autoFocus /></Field>}
-        </div>
+        {byPassword ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="E-mail z RODINY"><TextInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" autoCapitalize="none" inputMode="email" /></Field>
+            <Field label="Heslo z RODINY"><TextInput type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" onKeyDown={(e) => { if (e.key === 'Enter') login(); }} /></Field>
+            {need2fa && <Field label="Ověřovací kód z aplikace"><TextInput value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" autoFocus /></Field>}
+          </div>
+        ) : (
+          <Field label="Kód z RODINY"><TextInput value={pairCode} onChange={(e) => setPairCode(e.target.value.toUpperCase())} onKeyDown={(e) => { if (e.key === 'Enter') pair(); }} placeholder="XXXX-XXXX" autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false} className="font-mono tracking-widest text-[20px]" /></Field>
+        )}
         {advanced ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Název zařízení"><TextInput value={name} onChange={(e) => setName(e.target.value)} /></Field>
             <Field label="Adresa RODINY"><TextInput value={server} onChange={(e) => setServer(e.target.value)} inputMode="url" /></Field>
           </div>
         ) : <button className="text-[13px] text-ios-blue" onClick={() => setAdvanced(true)}>Další možnosti…</button>}
-        <button className="btn-primary" disabled={!!busy} onClick={login}>{busy ? <><Loader2 size={17} className="animate-spin" /> {busy}</> : <><Link2 size={17} /> Přihlásit se účtem RODINY</>}</button>
+        <button className="btn-primary" disabled={!!busy} onClick={byPassword ? login : pair}>{busy ? <><Loader2 size={17} className="animate-spin" /> {busy}</> : <><Link2 size={17} /> {byPassword ? 'Přihlásit se' : 'Připojit'}</>}</button>
+        <div><button className="text-[13px] text-ios-blue" onClick={() => setByPassword(!byPassword)}>{byPassword ? 'Připojit kódem z RODINY' : 'Raději se přihlásit e-mailem a heslem z RODINY'}</button></div>
 
         <Sheet open={!!choice} onClose={() => setChoice(null)} title="Data jsou na obou místech">
           {choice && (
