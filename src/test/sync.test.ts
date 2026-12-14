@@ -35,6 +35,7 @@ function fakeServer() {
     }
     const auth = (init?.headers as Record<string, string>)?.Authorization?.slice(7);
     if (!auth || !tokens.has(auth)) return res({ error: 'Odpojeno' }, 401);
+    if (path === 'invite') { const c = 'INVT' + String(Math.floor(Math.random() * 9000) + 1000); codes.add(c); return res({ code: c.slice(0, 4) + '-' + c.slice(4), until: new Date(Date.now() + 600000).toISOString() }); }
     if (path === 'logout') { tokens.delete(auth); return res({ ok: true }); }
     if (path === 'status') return res({ records: [...recs.values()].filter((r) => !r.del).length, lastSeq: seq, device: 'x', user: 'Petr', files: files.size, filesSize: 0 });
     if (path === 'changes') {
@@ -170,6 +171,18 @@ describe('synchronizace přes RODINU', () => {
     expect(await db.items.get('k')).toBeTruthy();
     const e2 = new SyncEngine(new DomacnostDB('dev-kod2'), new SyncDB('dev-kod2-sync'), s.fetchFn);
     await expect(e2.pair('http://rodina.test', 'ABCD-2345', 'x')).rejects.toThrow('Kód neplatí.');
+  });
+
+  it('iPad vytvoří kód pro iPhone', async () => {
+    const s = fakeServer();
+    const ipad = await device(s);
+    await ipad.db.items.put({ id: 'p', name: 'Pračka' } as never); await ipad.e.sync();
+    const { code } = await ipad.e.invite();
+    const db = new DomacnostDB('dev-inv'); const sdb = new SyncDB('dev-inv-sync'); await db.open(); await sdb.open();
+    const e = new SyncEngine(db, sdb, s.fetchFn);
+    await e.pair('http://rodina.test', code, 'iPhone');
+    await e.replaceLocal();
+    expect(await db.items.get('p')).toBeTruthy();
   });
 
   it('chybné heslo', async () => {

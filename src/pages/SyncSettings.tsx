@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CheckCircle2, CloudOff, Link2, Loader2, RefreshCw, Unlink } from 'lucide-react';
+import { CheckCircle2, CloudOff, ExternalLink, Link2, Loader2, RefreshCw, Smartphone, Unlink } from 'lucide-react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Field, Sheet, TextInput, useUI } from '../components/ui';
 import { db } from '../db/db';
@@ -37,6 +37,7 @@ export function SyncSettings() {
   const [need2fa, setNeed2fa] = useState(false);
   const [pairCode, setPairCode] = useState('');
   const [byPassword, setByPassword] = useState(false);
+  const [invite, setInvite] = useState<{ code: string; until: string } | null>(null);
   const [name, setName] = useState(defaultDeviceName());
   const [busy, setBusy] = useState<string | null>(null);
   const [choice, setChoice] = useState<Status | null>(null);
@@ -103,10 +104,10 @@ export function SyncSettings() {
           <div className="text-[14px] text-ios-label/80 min-w-0">
             Data se samy synchronizují mezi iPadem a iPhonem přes vaši aplikaci <b>RODINA</b>. Jsou tam uložená šifrovaně.
             {!byPassword && (
-              <ol className="list-decimal pl-5 mt-2 space-y-0.5 text-ios-gray">
-                <li>V RODINĚ otevřete <i>Domácnost → Aplikace DOMÁCNOST</i> a klepněte na <i>Připojit zařízení</i>.</li>
-                <li>Zobrazený kód opište sem. Pro každé zařízení vytvořte nový kód.</li>
-              </ol>
+              <ul className="mt-2 space-y-1.5 text-ios-gray">
+                <li><b className="text-ios-label">Synchronizace už běží na jiném zařízení?</b> Tam v Nastavení klepněte na <i>Připojit další zařízení</i> a kód opište sem.</li>
+                <li><b className="text-ios-label">Připojujete první zařízení?</b> Klepněte na <i>Získat kód v RODINĚ</i>, přihlaste se a kód opište sem.</li>
+              </ul>
             )}
           </div>
         </div>
@@ -126,6 +127,7 @@ export function SyncSettings() {
           </div>
         ) : <button className="text-[13px] text-ios-blue" onClick={() => setAdvanced(true)}>Další možnosti…</button>}
         <button className="btn-primary" disabled={!!busy} onClick={byPassword ? login : pair}>{busy ? <><Loader2 size={17} className="animate-spin" /> {busy}</> : <><Link2 size={17} /> {byPassword ? 'Přihlásit se' : 'Připojit'}</>}</button>
+        {!byPassword && <a className="btn-secondary" href={`${server.replace(/\/$/, '')}/housing/domacnost`} target="_blank" rel="noopener"><ExternalLink size={17} /> Získat kód v RODINĚ</a>}
         <div><button className="text-[13px] text-ios-blue" onClick={() => setByPassword(!byPassword)}>{byPassword ? 'Připojit kódem z RODINY' : 'Raději se přihlásit e-mailem a heslem z RODINY'}</button></div>
 
         <Sheet open={!!choice} onClose={() => setChoice(null)} title="Data jsou na obou místech">
@@ -172,6 +174,17 @@ export function SyncSettings() {
           ? <button className="btn-primary" onClick={async () => { await engine.unpair(); setStatus(null); }}><Link2 size={17} /> Přihlásit znovu</button>
           : <button className="btn-secondary" onClick={unpair}><Unlink size={17} /> Odpojit</button>}
       </div>
+      {!meta?.revoked && (invite ? (
+        <div className="rounded-2xl bg-ios-bg p-4 text-center space-y-1">
+          <div className="text-[13px] text-ios-gray">Kód pro další zařízení</div>
+          <div className="font-mono text-[32px] font-bold tracking-[0.12em] select-all break-all" aria-live="polite">{invite.code}</div>
+          <div className="text-[13px] text-ios-gray">Na druhém zařízení otevřete DOMÁCNOST → Nastavení a zálohy → Synchronizace přes RODINU a kód opište. Platí do {new Date(invite.until).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' })}, jen jednou.</div>
+        </div>
+      ) : (
+        <button className="btn-secondary w-full" disabled={!!busy} onClick={async () => { setBusy('Vytvářím kód…'); try { setInvite(await engine.invite()); } catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(null); } }}>
+          <Smartphone size={17} /> Připojit další zařízení
+        </button>
+      ))}
       <div className="text-[12px] text-ios-gray">Změny se odesílají automaticky pár sekund po úpravě, při otevření aplikace a každou minutu. Offline se data ukládají v zařízení a odešlou se po připojení.</div>
       {busy && <div className="text-[13px] text-ios-blue">{busy}</div>}
     </div>

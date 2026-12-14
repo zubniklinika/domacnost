@@ -120,6 +120,9 @@ export class SyncEngine {
     return { ok: true };
   }
 
+  /** Kód pro další zařízení (např. iPhone) – vytvoří ho už připojené zařízení. */
+  async invite(): Promise<{ code: string; until: string }> { return (await this.api('invite', { method: 'POST' })).json(); }
+
   async status(): Promise<Status> { return (await this.api('status')).json(); }
 
   /** Odpojí zařízení (data v zařízení zůstanou). */

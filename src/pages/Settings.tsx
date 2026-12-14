@@ -115,7 +115,10 @@ export default function Settings() {
           <div className="flex items-start gap-3">
             <HardDrive size={20} className="text-ios-blue mt-0.5 shrink-0" />
             <div className="text-[14px] text-ios-label/80">
-              Všechna data a přílohy jsou uložena <b>pouze v tomto zařízení</b> (IndexedDB). Zálohu ukládejte ručně – na iPhonu/iPadu přes <i>Sdílet → Uložit do Souborů → iCloud Drive</i>, na počítači do libovolné složky (např. iCloud Drive).
+              {syncOn
+                ? <>Data a přílohy jsou uložena v tomto zařízení a synchronizují se přes RODINU. Ruční záloha se přesto hodí. </>
+                : <>Všechna data a přílohy jsou uložena <b>pouze v tomto zařízení</b> (IndexedDB). </>}
+              Zálohu ukládejte ručně – na iPhonu/iPadu přes <i>Sdílet → Uložit do Souborů → iCloud Drive</i>, na počítači do libovolné složky (např. iCloud Drive).
               <div className="text-ios-gray mt-1">Nejde o automatickou synchronizaci s iCloudem – webová aplikace nemá přístup ke CloudKit.</div>
             </div>
           </div>
