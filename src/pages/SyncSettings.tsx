@@ -104,7 +104,7 @@ export function SyncSettings() {
             Data se samy synchronizují mezi iPadem a iPhonem přes vaši aplikaci <b>RODINA</b>. Jsou tam uložená šifrovaně.
             {!byPassword && (
               <ol className="list-decimal pl-5 mt-2 space-y-0.5 text-ios-gray">
-                <li>V RODINĚ otevřete <i>Inventář → ikona synchronizace</i> a klepněte na <i>Připojit zařízení</i>.</li>
+                <li>V RODINĚ otevřete <i>Domácnost → Aplikace DOMÁCNOST</i> a klepněte na <i>Připojit zařízení</i>.</li>
                 <li>Zobrazený kód opište sem. Pro každé zařízení vytvořte nový kód.</li>
               </ol>
             )}
